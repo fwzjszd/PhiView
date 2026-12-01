@@ -608,7 +608,7 @@ fun AboutScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Image(
-                        painter = painterResource(R.drawable.ic_launcher_logo_foreground),
+                        painter = painterResource(R.drawable.about_logo),
                         contentDescription = "Phigros 查分",
                         modifier = Modifier.size(96.dp),
                         contentScale = ContentScale.Fit,
@@ -686,20 +686,14 @@ fun AboutScreen(
                         )
                         Spacer(Modifier.height(12.dp))
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
+                            Image(
+                                painter = painterResource(R.drawable.author_avatar),
+                                contentDescription = "制作团队头像",
                                 modifier = Modifier
                                     .size(46.dp)
-                                    .clip(CircleShape)
-                                    .background(StateAccent.copy(alpha = 0.18f)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Text(
-                                    "F",
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = StateAccent,
-                                )
-                            }
+                                    .clip(CircleShape),
+                                contentScale = ContentScale.Crop,
+                            )
                             Spacer(Modifier.width(12.dp))
                             Column {
                                 Text(
