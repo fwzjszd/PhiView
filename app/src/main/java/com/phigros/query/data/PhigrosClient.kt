@@ -1,0 +1,267 @@
+package com.phigros.query.data
+
+import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLEncoder
+import java.net.UnknownHostException
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import javax.net.ssl.SSLException
+
+/**
+ * Queries the TapTap cloud save of Phigros and converts it into a score report.
+ *
+ * API flow documented by 7aGiven/PhigrosLibrary and catrong/phi-plugin:
+ *  users/me -> gamesaves -> gameFile (zip) -> gameRecord (AES) -> RKS / Best 27.
+ */
+class PhigrosClient(context: Context) {
+
+    private val songDatabase = SongDatabase(context.applicationContext)
+    private val tagDatabase = TagDatabase(context.applicationContext)
+
+    suspend fun query(sessionToken: String, global: Boolean): QueryResult = withContext(Dispatchers.IO) {
+        val credentials = if (global) GLOBAL else CN
+        try {
+            val user = requestJson(
+                url = "${credentials.baseUrl}/users/me",
+                session = sessionToken,
+                credentials = credentials,
+            )
+            val objectId = user.optString("objectId")
+            if (objectId.isBlank()) throw IOException("Session Token 对应的账号信息无效")
+
+            val playerName = user.optString("nickname")
+                .ifBlank { user.optString("username") }
+                .ifBlank { "Phigros Player" }
+
+            val where = """{"user":{"__type":"Pointer","className":"_User","objectId":"$objectId"}}"""
+            val savesUrl = buildString {
+                append(credentials.baseUrl).append("/gamesaves/?skip=0&limit=100")
+                append("&where=").append(URLEncoder.encode(where, "UTF-8"))
+                append("&include=cover,gameFile")
+            }
+            val saves = requestJson(savesUrl, sessionToken, credentials)
+                .optJSONArray("results")
+                ?: throw IOException("云存档列表为空，请先在 Phigros 中上传存档")
+
+            var latest: JSONObject? = null
+            var latestTime = ""
+            for (index in 0 until saves.length()) {
+                val item = saves.optJSONObject(index) ?: continue
+                if (item.optJSONObject("gameFile") == null) continue
+                val modified = saveTimestamp(item)
+                if (latest == null || modified > latestTime) {
+                    latest = item
+                    latestTime = modified
+                }
+            }
+            val save = latest ?: throw IOException("未找到可用的云存档，请确认已开启云存档同步")
+
+            val summary = SaveParser.parseSummary(save.optString("summary").takeIf { it.isNotBlank() })
+            val saveUrl = save.getJSONObject("gameFile").optString("url")
+            if (saveUrl.isBlank()) throw IOException("云存档下载地址无效")
+
+            val zipBytes = requestBytes(saveUrl)
+            val recordBytes = SaveParser.extractGameRecord(zipBytes)
+            val charts = SaveParser.parseGameRecord(recordBytes)
+
+            songDatabase.ensureLoaded()
+            val missingSongs = charts.keys.filter { songDatabase.find(it) == null }
+            if (missingSongs.isNotEmpty()) {
+                songDatabase.fetchMissing(missingSongs)
+            }
+            val records = ArrayList<ScoreRecord>(charts.size * 2)
+            charts.forEach { (key, levels) ->
+                val info = songDatabase.find(key)
+                for (level in 0..3) {
+                    val score = levels.getOrNull(level) ?: continue
+                    val rank = SaveParser.rankNames[level]
+                    val difficulty = info?.difficulties?.get(rank) ?: 0.0
+                    records += ScoreRecord(
+                        songId = key,
+                        songName = info?.name ?: key.substringBeforeLast('.'),
+                        composer = info?.composer.orEmpty(),
+                        rank = rank,
+                        difficulty = difficulty,
+                        score = score.score,
+                        accuracy = score.accuracy,
+                        effectiveRks = SaveParser.effectiveRks(score.accuracy, difficulty),
+                        fullCombo = score.fullCombo,
+                    )
+                }
+            }
+
+            val ranked = records.sortedWith(
+                compareByDescending<ScoreRecord> { it.effectiveRks }
+                    .thenByDescending { it.score },
+            )
+            // List shows Best 30; official RKS still uses the top 27 chart RKS
+            // values plus the three highest-constant All Perfect (phi) charts.
+            val best = ranked.take(30)
+            val top27Records = best.take(27)
+            val best27Average = if (top27Records.isEmpty()) {
+                0.0
+            } else {
+                top27Records.sumOf { it.effectiveRks } / top27Records.size
+            }
+            val top27 = top27Records.sumOf { it.effectiveRks }
+            val phiContribution = records
+                .filter { it.isPhi }
+                .sortedWith(
+                    compareByDescending<ScoreRecord> { it.effectiveRks }
+                        .thenByDescending { it.score },
+                )
+                .take(3)
+                .sumOf { it.effectiveRks }
+            val computedRks = (top27 + phiContribution) / 30.0
+            val rksBase = summary.rankingScore.takeIf { it > 0.0 } ?: computedRks
+            val analysis = ChartAnalyzer.analyze(records, rksBase, tagDatabase)
+
+            val statsByDifficulty = SaveParser.rankNames.take(4).map { rank ->
+                val rankRecords = records.filter { it.rank == rank }
+                DifficultyStat(
+                    rank = rank,
+                    clearCount = rankRecords.count { it.score >= 700_000 },
+                    fullComboCount = rankRecords.count { it.fullCombo },
+                    phiCount = rankRecords.count { it.isPhi },
+                )
+            }
+
+            QueryResult(
+                playerName = playerName,
+                avatar = summary.avatar.orEmpty(),
+                rankingScore = summary.rankingScore.takeIf { it > 0.0 } ?: computedRks,
+                computedRks = computedRks,
+                challengeModeRank = summary.challengeModeRank,
+                updatedAt = formatTime(saveTimestamp(save)),
+                best = best,
+                best27Average = best27Average,
+                playedCount = records.size,
+                phiCount = records.count { it.isPhi },
+                fullComboCount = records.count { it.fullCombo },
+                statsByDifficulty = statsByDifficulty,
+                money = SaveParser.parseMoney(zipBytes),
+                analysis = analysis,
+            )
+        } catch (e: SocketTimeoutException) {
+            throw IOException("网络连接超时，请检查网络后重试", e)
+        } catch (e: UnknownHostException) {
+            throw IOException("无法连接到 TapTap 服务器，请检查网络", e)
+        } catch (e: SSLException) {
+            throw IOException("安全连接失败，请稍后重试", e)
+        }
+    }
+
+    private fun requestJson(
+        url: String,
+        session: String,
+        credentials: Credentials,
+    ): JSONObject = JSONObject(requestText(url, session, credentials))
+
+    private fun requestText(
+        url: String,
+        session: String?,
+        credentials: Credentials? = null,
+    ): String {
+        val connection = open(url, session, credentials)
+        return try {
+            val code = connection.responseCode
+            if (code !in 200..299) {
+                val detail = connection.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                throw IOException(httpErrorMessage(code, detail))
+            }
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun requestBytes(url: String): ByteArray {
+        val connection = open(url, session = null, credentials = null)
+        return try {
+            val code = connection.responseCode
+            if (code !in 200..299) throw IOException("云存档下载失败（HTTP $code）")
+            connection.inputStream.use { it.readBytes() }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun open(
+        url: String,
+        session: String?,
+        credentials: Credentials?,
+    ): HttpURLConnection {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 15_000
+        connection.readTimeout = 45_000
+        connection.requestMethod = "GET"
+        connection.setRequestProperty("Accept", "application/json")
+        connection.setRequestProperty("User-Agent", "LeanCloud-CSharp-SDK/1.0.3")
+        if (credentials != null) {
+            connection.setRequestProperty("X-LC-Id", credentials.appId)
+            connection.setRequestProperty("X-LC-Key", credentials.appKey)
+        }
+        if (!session.isNullOrBlank()) {
+            connection.setRequestProperty("X-LC-Session", session)
+        }
+        return connection
+    }
+
+    private fun httpErrorMessage(code: Int, detail: String): String = when (code) {
+        400 -> "请求被服务器拒绝，请检查 Session Token"
+        401, 403 -> "Session Token 无效或已过期，请重新获取"
+        404 -> "未找到云存档，请先在 Phigros 中同步存档"
+        429 -> "请求过于频繁，请稍后再试"
+        in 500..599 -> "TapTap 服务器暂时不可用（HTTP $code）"
+        else -> if (detail.isBlank()) "网络请求失败（HTTP $code）" else "网络请求失败（HTTP $code）"
+    }
+
+    /** Extracts an ISO timestamp from a LeanCloud date, which may be an object like {"iso": "..."}. */
+    private fun dateValue(value: Any?): String = when (value) {
+        is JSONObject -> value.optString("iso")
+        is String -> value
+        else -> ""
+    }
+
+    private fun saveTimestamp(item: JSONObject): String =
+        dateValue(item.opt("modifiedAt"))
+            .ifBlank { dateValue(item.opt("updatedAt")) }
+            .ifBlank { dateValue(item.opt("createdAt")) }
+
+    private fun formatTime(raw: String): String {
+        if (raw.isBlank()) return "未知时间"
+        return runCatching {
+            val instant = Instant.parse(raw)
+            DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
+                .withZone(ZoneId.systemDefault())
+                .format(instant)
+        }.getOrElse { raw.replace('T', ' ').take(16) }
+    }
+
+    private data class Credentials(
+        val baseUrl: String,
+        val appId: String,
+        val appKey: String,
+    )
+
+    private companion object {
+        val CN = Credentials(
+            baseUrl = "https://rak3ffdi.cloud.tds1.tapapis.cn/1.1",
+            appId = "rAK3FfdieFob2Nn8Am",
+            appKey = "Qr9AEqtuoSVS3zeD6iVbM4ZC0AtkJcQ89tywVyi0",
+        )
+        val GLOBAL = Credentials(
+            baseUrl = "https://kviehlel.cloud.ap-sg.tapapis.com/1.1",
+            appId = "kviehleldgxsagpozb",
+            appKey = "tG9CTm0LDD736k9HMM9lBZrbeBGRmUkjSfNLDNib",
+        )
+    }
+}
