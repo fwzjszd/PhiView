@@ -106,6 +106,8 @@ fun formatAccuracy(accuracy: Double): String = String.format(Locale.US, "%.2f%%"
 
 fun formatRks(value: Double): String = String.format(Locale.US, "%.2f", value)
 
+fun formatRks4(value: Double): String = String.format(Locale.US, "%.4f", value)
+
 fun formatDifficulty(value: Double): String =
     if (value <= 0.0) "--" else String.format(Locale.US, "%.1f", value)
 

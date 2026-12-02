@@ -54,7 +54,10 @@ data class QueryResult(
     val challengeModeRank: Int,
     val updatedAt: String,
     val best: List<ScoreRecord>,
-    val best27Average: Double,
+    /** P1-P3 + B1-B27, exactly the 30 slots used by the official RKS formula. */
+    val b30Slots: List<ScoreRecord>,
+    val phiSlotCount: Int,
+    val b30Average: Double,
     val playedCount: Int,
     val phiCount: Int,
     val fullComboCount: Int,

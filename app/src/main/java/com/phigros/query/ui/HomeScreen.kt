@@ -285,6 +285,15 @@ private fun HomeHeroCard(
                     }
                 }
             }
+            Text(
+                text = "存档信息",
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 16.dp, bottom = 16.dp),
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = ui.heroSecondaryText,
+            )
         }
     }
     if (liquidGlass) {
@@ -355,7 +364,7 @@ private fun BilimaxActionGrid(
             ) {
                 HomeInfoRow(
                     title = "Best 30",
-                    value = result?.let { formatRks(it.best27Average) } ?: "--",
+                    value = result?.let { formatRks4(it.b30Average) } ?: "--",
                     accent = StatePurple,
                     icon = Icons.Rounded.Leaderboard,
                     modifier = Modifier

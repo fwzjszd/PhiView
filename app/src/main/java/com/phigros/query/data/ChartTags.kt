@@ -28,7 +28,7 @@ data class ChartTags(
 }
 
 /**
- * Bundled snapshot of kyou.net.cn chart tags.
+ * Bundled snapshot of phib19.top / kyou.net.cn chart tags.
  *
  * structure: dims + tag definitions + per song/difficulty vote counts,
  * keyed by the cloud-save song id (without the trailing `.0`).

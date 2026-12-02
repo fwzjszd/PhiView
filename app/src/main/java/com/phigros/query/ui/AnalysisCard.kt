@@ -34,6 +34,7 @@ import kotlin.math.cos
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -72,7 +73,7 @@ internal fun B30AnalysisCard(
                 Spacer(Modifier.weight(1f))
                 if (analysis != null) {
                     Text(
-                        text = "样本 ${analysis.sampleCount} 张",
+                        text = "有效谱面 ${analysis.sampleCount} 张",
                         fontSize = 11.sp,
                         color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                     )
@@ -129,7 +130,7 @@ internal fun B30AnalysisCard(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "AVG ${formatRks(result.best27Average)}",
+                    text = "AVG " + String.format(java.util.Locale.US, "%.4f", result.b30Average),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     color = StateAccent,
@@ -144,9 +145,9 @@ internal fun B30AnalysisCard(
             )
             Spacer(Modifier.height(2.dp))
 
-            val updated = analysis?.updatedAt?.takeIf { it.isNotBlank() } ?: "2026-12-01"
+            val updated = analysis?.updatedAt?.takeIf { it.isNotBlank() } ?: "2026-12-02"
             Text(
-                text = "标签来源 kyou.net.cn 社区投票 · $updated · 本地计算",
+                text = "标签来源 phib19.top 社区投票 · $updated · 本地近似",
                 fontSize = 9.sp,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
             )
@@ -320,7 +321,9 @@ private fun RadarChart(analysis: ChartAnalysis, modifier: Modifier) {
 
 @Composable
 private fun RksHistogram(result: QueryResult, modifier: Modifier) {
-    val bars = result.best
+    // P1-P3 + B1-B27: exactly the 30 slots used by the RKS formula, so the
+    // average equals the player's RKS (phi-plugin's b30Analysis.js behaviour).
+    val bars = result.b30Slots.ifEmpty { result.best }
     if (bars.isEmpty()) return
     val accent = StateAccent
     val cyan = StateCyan
@@ -328,22 +331,37 @@ private fun RksHistogram(result: QueryResult, modifier: Modifier) {
     val labelColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val averageLineColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.55f)
     val values = bars.map { it.effectiveRks }
-    val low = floor((values.min() - 0.25) * 2) / 2
-    val high = max(highBound(values.max()), low + 0.5)
+    val minimum = values.min()
+    val maximum = values.max()
+    val step = niceAxisStep(max(maximum - minimum, 0.2) / 4.0)
+    val domainMin = floor((minimum - step * 0.1) / step) * step
+    var domainMax = ceil((maximum + step * 0.1) / step) * step
+    if (domainMax <= domainMin) domainMax = domainMin + step
+    val tickCount = max(1, ((domainMax - domainMin) / step).roundToInt())
 
     Canvas(modifier) {
-        val left = 30.dp.toPx()
+        val left = 36.dp.toPx()
         val right = 4.dp.toPx()
         val top = 6.dp.toPx()
         val bottom = 20.dp.toPx()
         val plotWidth = size.width - left - right
         val plotHeight = size.height - top - bottom
-        val span = (high - low).toFloat().coerceAtLeast(0.1f)
+        val domainRange = (domainMax - domainMin).toFloat()
 
         fun yOf(value: Double): Float =
-            top + plotHeight * (1f - ((value - low).toFloat() / span).coerceIn(0f, 1f))
+            top + plotHeight * (1f - ((value - domainMin) / domainRange).toFloat().coerceIn(0f, 1f))
 
-        listOf(high, (high + low) / 2, low).forEach { level ->
+        val paint = Paint().apply {
+            isAntiAlias = true
+            textSize = 9.sp.toPx()
+            color = labelColor.toArgb()
+        }
+        val canvas = drawContext.canvas.nativeCanvas
+
+        // Grid + tick labels use phi-plugin's nice step (0.02/0.05/0.1/0.2/0.25/0.5/1).
+        paint.textAlign = Paint.Align.RIGHT
+        for (index in 0..tickCount) {
+            val level = domainMin + step * index
             val y = yOf(level)
             drawLine(
                 color = gridColor,
@@ -351,22 +369,29 @@ private fun RksHistogram(result: QueryResult, modifier: Modifier) {
                 end = Offset(left + plotWidth, y),
                 strokeWidth = 1.dp.toPx(),
             )
+            canvas.drawText(
+                String.format(java.util.Locale.US, "%.2f", level),
+                left - 4.dp.toPx(),
+                y + 3.dp.toPx(),
+                paint,
+            )
         }
 
         val slot = plotWidth / bars.size
         val barWidth = (slot * 0.62f).coerceAtLeast(1.dp.toPx())
+        val phiCount = result.phiSlotCount.coerceIn(0, bars.size)
         bars.forEachIndexed { index, record ->
             val x = left + slot * index + (slot - barWidth) / 2f
             val topY = yOf(record.effectiveRks)
             drawRoundRect(
-                color = if (index < 3) cyan else accent.copy(alpha = 0.82f),
+                color = if (index < phiCount) cyan else accent.copy(alpha = 0.82f),
                 topLeft = Offset(x, topY),
                 size = Size(barWidth, top + plotHeight - topY),
                 cornerRadius = CornerRadius(1.5.dp.toPx()),
             )
         }
 
-        val averageY = yOf(result.best27Average)
+        val averageY = yOf(result.b30Average)
         drawLine(
             color = averageLineColor,
             start = Offset(left, averageY),
@@ -375,33 +400,22 @@ private fun RksHistogram(result: QueryResult, modifier: Modifier) {
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(5.dp.toPx(), 4.dp.toPx())),
         )
 
-        val paint = Paint().apply {
-            isAntiAlias = true
-            textSize = 9.sp.toPx()
-            color = labelColor.toArgb()
-        }
-        val canvas = drawContext.canvas.nativeCanvas
-        paint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(String.format(java.util.Locale.US, "%.1f", high), left - 4.dp.toPx(), yOf(high) + 3.dp.toPx(), paint)
-        canvas.drawText(String.format(java.util.Locale.US, "%.1f", low), left - 4.dp.toPx(), yOf(low) + 3.dp.toPx(), paint)
-
         paint.textAlign = Paint.Align.CENTER
         val baseline = size.height - 4.dp.toPx()
-        if (bars.size > 3) {
-            val p3Center = left + slot * 1.5f
-            canvas.drawText("P1-P3", p3Center, baseline, paint)
-            val bStart = left + slot * 3
-            val bCenter = bStart + (plotWidth - slot * 3) / 2f
-            canvas.drawText("B1-B${bars.size - 3}", bCenter, baseline, paint)
+        if (phiCount == 0) {
+            canvas.drawText("B1-B${bars.size}", left + plotWidth / 2f, baseline, paint)
+        } else if (bars.size > phiCount) {
+            canvas.drawText("P1-P$phiCount", left + slot * phiCount / 2f, baseline, paint)
+            val bCenter = left + slot * phiCount + (plotWidth - slot * phiCount) / 2f
+            canvas.drawText("B1-B${bars.size - phiCount}", bCenter, baseline, paint)
         } else {
-            canvas.drawText(
-                "P1-P${bars.size}",
-                left + plotWidth / 2f,
-                baseline,
-                paint,
-            )
+            canvas.drawText("P1-P${bars.size}", left + plotWidth / 2f, baseline, paint)
         }
     }
 }
 
-private fun highBound(value: Double): Double = ceil((value + 0.15) * 2) / 2
+/** Mirrors phi-plugin's niceAxisStep: the first candidate that can hold [value]. */
+private fun niceAxisStep(value: Double): Double {
+    val candidates = doubleArrayOf(0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1.0)
+    return candidates.firstOrNull { it >= value } ?: ceil(value)
+}

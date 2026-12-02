@@ -18,29 +18,41 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.GenericShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import com.kyant.backdrop.Backdrop
 import com.phigros.query.AppViewModel
 import com.phigros.query.R
@@ -48,6 +60,9 @@ import com.phigros.query.data.CoverRepository
 import com.phigros.query.data.DifficultyStat
 import com.phigros.query.data.QueryResult
 import com.phigros.query.data.ScoreRecord
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
@@ -68,12 +83,19 @@ fun OverviewScreen(
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val result = viewModel.result
     val transparentTopBar = liquidGlass || hasBackground
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val listState = rememberLazyListState()
+    var listBounds by remember { mutableStateOf<Rect?>(null) }
+    var exporting by remember { mutableStateOf(false) }
 
     Scaffold(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = "概览",
+                title = if (exporting) "正在生成长图…" else "概览",
                 color = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
                 scrollBehavior = scrollBehavior,
             )
@@ -81,11 +103,13 @@ fun OverviewScreen(
         containerColor = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
     ) { padding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .overScrollVertical()
                 .scrollEndHaptic()
-                .padding(padding),
+                .padding(padding)
+                .onGloballyPositioned { listBounds = it.boundsInWindow() },
             contentPadding = PaddingValues(
                 start = ScreenHorizontalPadding,
                 end = ScreenHorizontalPadding,
@@ -108,8 +132,51 @@ fun OverviewScreen(
                 item {
                     B30AnalysisCard(result, liquidGlass, hasBackground, backdrop)
                 }
-                item {
-                    DataOverviewCard(result, liquidGlass, hasBackground, backdrop)
+                if (!exporting) {
+                    item {
+                        LongImageButton(
+                            exporting = exporting,
+                            onClick = {
+                                val bounds = listBounds
+                                val window = context.findActivity()?.window
+                                if (bounds == null || window == null) {
+                                    showToast(context, "页面尚未完成布局，请稍后再试")
+                                } else {
+                                    // The floating dock (64dp + 8dp padding) sits above the
+                                    // navigation bar; keep it out of the capture rect.
+                                    val navBottom = ViewCompat.getRootWindowInsets(view)
+                                        ?.getInsets(WindowInsetsCompat.Type.navigationBars())
+                                        ?.bottom ?: 0
+                                    val dockSpace = with(density) { 80.dp.roundToPx() }
+                                    val bottomLimit =
+                                        view.rootView.height - navBottom - dockSpace
+                                    scope.launch {
+                                        exporting = true
+                                        withFrameNanos { }
+                                        try {
+                                            val bitmap = exportLongImage(
+                                                window,
+                                                listState,
+                                                bottomLimit,
+                                            ) { listBounds }
+                                            val where = withContext(Dispatchers.IO) {
+                                                saveLongImage(context, bitmap, result.playerName)
+                                            }
+                                            bitmap.recycle()
+                                            showToast(context, "长图已保存：$where")
+                                        } catch (t: Throwable) {
+                                            showToast(context, "保存长图失败：${t.message ?: "未知错误"}")
+                                        } finally {
+                                            exporting = false
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        )
+                    }
                 }
             }
         }
@@ -222,7 +289,14 @@ private fun OverviewSummaryCard(
                     }
                 }
             }
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "存档信息",
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(8.dp))
             ThinDivider()
             Spacer(Modifier.height(10.dp))
             DifficultyStatsTable(result.statsByDifficulty)
@@ -356,6 +430,9 @@ private fun StatTableRow(label: String, values: List<Int>, color: Color) {
     }
 }
 
+/** Gold used for the P1-P3 slot labels in the Best 30 card. */
+private val PhiSlotGold = Color(0xFFD4AF37)
+
 @Composable
 private fun Best30Card(
     result: QueryResult,
@@ -384,14 +461,15 @@ private fun Best30Card(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "AVG ${formatRks(result.best27Average)}",
+                    text = "AVG ${formatRks(result.b30Average)}",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                     color = StateAccent,
                 )
             }
             Spacer(Modifier.height(6.dp))
-            if (result.best.isEmpty()) {
+            val slots = result.b30Slots.ifEmpty { result.best }
+            if (slots.isEmpty()) {
                 Text(
                     text = "存档中还没有可用的游玩记录。",
                     fontSize = 13.sp,
@@ -399,9 +477,20 @@ private fun Best30Card(
                 )
             } else {
                 ThinDivider()
-                result.best.forEachIndexed { index, record ->
-                    BestRow(index + 1, record)
-                    if (index != result.best.lastIndex) ThinDivider()
+                // P1-P3: the three highest-constant phi charts; B1-B27: top 27
+                // records. A chart may appear in both sections.
+                val phiCount = result.phiSlotCount.coerceIn(0, slots.size)
+                slots.forEachIndexed { index, record ->
+                    val isPhi = index < phiCount
+                    BestRow(
+                        label = if (isPhi) "P${index + 1}" else "B${index - phiCount + 1}",
+                        labelColor = if (isPhi) PhiSlotGold else StateAccent,
+                        record = record,
+                    )
+                    when {
+                        index == phiCount - 1 && slots.size > phiCount -> HeavyDivider()
+                        index != slots.lastIndex -> ThinDivider()
+                    }
                 }
             }
         }
@@ -452,8 +541,20 @@ private fun DiamondCover(record: ScoreRecord) {
     }
 }
 
+/** Sections P1-P3 and B1-B27 are separated by a heavier rule. */
 @Composable
-private fun BestRow(index: Int, record: ScoreRecord) {
+private fun HeavyDivider() {
+    Box(
+        modifier = Modifier
+            .padding(vertical = 10.dp)
+            .fillMaxWidth()
+            .height(2.dp)
+            .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.30f)),
+    )
+}
+
+@Composable
+private fun BestRow(label: String, labelColor: Color, record: ScoreRecord) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -461,11 +562,11 @@ private fun BestRow(index: Int, record: ScoreRecord) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = index.toString().padStart(2, '0'),
-            modifier = Modifier.width(24.dp),
+            text = label,
+            modifier = Modifier.width(28.dp),
             fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            fontWeight = FontWeight.Bold,
+            color = labelColor,
         )
         Spacer(Modifier.width(6.dp))
         DiamondCover(record)
@@ -536,63 +637,4 @@ private fun gradeLabel(record: ScoreRecord): String = when {
     record.score >= 1_000_000 -> "All Perfect"
     record.fullCombo -> "Full Combo"
     else -> "评级"
-}
-
-@Composable
-private fun DataOverviewCard(
-    result: QueryResult,
-    liquidGlass: Boolean,
-    hasBackground: Boolean,
-    backdrop: Backdrop,
-) {
-    SettingCard(
-        glass = liquidGlass,
-        backdrop = backdrop,
-        modifier = Modifier.fillMaxWidth(),
-        hasBackground = hasBackground,
-        accent = StateCyan,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-        ) {
-            Text(
-                text = "数据概览",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurface,
-            )
-            Spacer(Modifier.height(10.dp))
-            InfoLine("数据来源", "TapTap 云存档 · PhigrosLibrary 格式")
-            InfoLine("RKS 计算", "Best 27 + Phi 3")
-            InfoLine(
-                "本地 RKS",
-                formatRks(result.computedRks),
-                bottomPadding = 0.dp,
-            )
-        }
-    }
-}
-
-@Composable
-private fun InfoLine(title: String, content: String, bottomPadding: androidx.compose.ui.unit.Dp = 8.dp) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = bottomPadding),
-    ) {
-        Text(
-            text = title,
-            modifier = Modifier.width(76.dp),
-            fontSize = 12.sp,
-            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-        )
-        Text(
-            text = content,
-            modifier = Modifier.weight(1f),
-            fontSize = 12.sp,
-            color = MiuixTheme.colorScheme.onSurface,
-        )
-    }
 }

@@ -102,25 +102,25 @@ class PhigrosClient(context: Context) {
                 compareByDescending<ScoreRecord> { it.effectiveRks }
                     .thenByDescending { it.score },
             )
-            // List shows Best 30; official RKS still uses the top 27 chart RKS
-            // values plus the three highest-constant All Perfect (phi) charts.
+            // Official RKS / phi-plugin: P1-P3 (three highest phi charts) plus
+            // B1-B27 (top 27 of all records) = 30 slots. A phi chart may therefore
+            // appear both as P1-P3 and again inside B1-B27.
             val best = ranked.take(30)
-            val top27Records = best.take(27)
-            val best27Average = if (top27Records.isEmpty()) {
-                0.0
-            } else {
-                top27Records.sumOf { it.effectiveRks } / top27Records.size
-            }
-            val top27 = top27Records.sumOf { it.effectiveRks }
-            val phiContribution = records
+            val best27Records = ranked.take(27)
+            val phiRecords = records
                 .filter { it.isPhi }
                 .sortedWith(
                     compareByDescending<ScoreRecord> { it.effectiveRks }
                         .thenByDescending { it.score },
                 )
                 .take(3)
-                .sumOf { it.effectiveRks }
+            val b30Slots = phiRecords + best27Records
+            val top27 = best27Records.sumOf { it.effectiveRks }
+            val phiContribution = phiRecords.sumOf { it.effectiveRks }
             val computedRks = (top27 + phiContribution) / 30.0
+            // The histogram average is the average of the 30 official slots, so it
+            // always equals RKS even when the player has fewer than 30 records.
+            val b30Average = computedRks
             val rksBase = summary.rankingScore.takeIf { it > 0.0 } ?: computedRks
             val analysis = ChartAnalyzer.analyze(records, rksBase, tagDatabase)
 
@@ -142,7 +142,9 @@ class PhigrosClient(context: Context) {
                 challengeModeRank = summary.challengeModeRank,
                 updatedAt = formatTime(saveTimestamp(save)),
                 best = best,
-                best27Average = best27Average,
+                b30Slots = b30Slots,
+                phiSlotCount = phiRecords.size,
+                b30Average = b30Average,
                 playedCount = records.size,
                 phiCount = records.count { it.isPhi },
                 fullComboCount = records.count { it.fullCombo },
