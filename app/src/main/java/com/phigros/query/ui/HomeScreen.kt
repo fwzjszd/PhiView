@@ -364,7 +364,7 @@ private fun BilimaxActionGrid(
             ) {
                 HomeInfoRow(
                     title = "Best 30",
-                    value = result?.let { formatRks4(it.b30Average) } ?: "--",
+                    value = result?.let { formatRks4(it.best30Average) } ?: "--",
                     accent = StatePurple,
                     icon = Icons.Rounded.Leaderboard,
                     modifier = Modifier

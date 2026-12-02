@@ -492,6 +492,18 @@ private fun Best30Card(
                         index != slots.lastIndex -> ThinDivider()
                     }
                 }
+                if (result.b30Extra.isNotEmpty()) {
+                    HeavyDivider()
+                    // B28-B30 are listed for reference and excluded from RKS.
+                    result.b30Extra.forEachIndexed { index, record ->
+                        BestRow(
+                            label = "B${28 + index}",
+                            labelColor = Color.White,
+                            record = record,
+                        )
+                        if (index != result.b30Extra.lastIndex) ThinDivider()
+                    }
+                }
             }
         }
     }

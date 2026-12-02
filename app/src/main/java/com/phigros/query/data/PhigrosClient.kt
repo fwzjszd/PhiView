@@ -115,6 +115,14 @@ class PhigrosClient(context: Context) {
                 )
                 .take(3)
             val b30Slots = phiRecords + best27Records
+            // B28-B30 complete the Best 30 list for reference only; they never
+            // take part in the RKS calculation.
+            val b30Extra = best.drop(27)
+            val best30Average = if (best.isEmpty()) {
+                0.0
+            } else {
+                best.sumOf { it.effectiveRks } / best.size
+            }
             val top27 = best27Records.sumOf { it.effectiveRks }
             val phiContribution = phiRecords.sumOf { it.effectiveRks }
             val computedRks = (top27 + phiContribution) / 30.0
@@ -144,6 +152,8 @@ class PhigrosClient(context: Context) {
                 best = best,
                 b30Slots = b30Slots,
                 phiSlotCount = phiRecords.size,
+                b30Extra = b30Extra,
+                best30Average = best30Average,
                 b30Average = b30Average,
                 playedCount = records.size,
                 phiCount = records.count { it.isPhi },
