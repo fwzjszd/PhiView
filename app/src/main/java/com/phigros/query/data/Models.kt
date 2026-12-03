@@ -74,4 +74,6 @@ data class QueryResult(
     val analysis: ChartAnalysis? = null,
     val recommendations: List<TagRecommendation> = emptyList(),
     val rksHistory: List<RksPoint> = emptyList(),
+    /** Every played chart, used by the song search page. */
+    val allRecords: List<ScoreRecord> = emptyList(),
 )

@@ -97,6 +97,12 @@ internal fun RksTrendCard(
                         .fillMaxWidth()
                         .height(180.dp),
                 )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "含云存档历史与本机查分记录",
+                    fontSize = 10.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.8f),
+                )
             }
         }
     }

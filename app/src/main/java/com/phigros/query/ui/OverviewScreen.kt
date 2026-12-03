@@ -5,6 +5,7 @@ import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,8 +21,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.GenericShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Leaderboard
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +82,7 @@ fun OverviewScreen(
     liquidGlass: Boolean,
     hasBackground: Boolean,
     backdrop: Backdrop,
+    onOpenSearch: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val result = viewModel.result
@@ -98,6 +102,13 @@ fun OverviewScreen(
                 title = if (exporting) "正在生成长图…" else "概览",
                 color = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
                 scrollBehavior = scrollBehavior,
+                actions = {
+                    OverviewSearchButton(
+                        glass = liquidGlass,
+                        backdrop = backdrop,
+                        onClick = onOpenSearch,
+                    )
+                },
             )
         },
         containerColor = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
@@ -657,4 +668,49 @@ private fun gradeLabel(record: ScoreRecord): String = when {
     record.score >= 1_000_000 -> "All Perfect"
     record.fullCombo -> "Full Combo"
     else -> "评级"
+}
+
+/** Circular search button in the overview title bar, same size as the dock settings button. */
+@Composable
+private fun OverviewSearchButton(
+    glass: Boolean,
+    backdrop: Backdrop,
+    onClick: () -> Unit,
+) {
+    val modifier = Modifier
+        .size(56.dp)
+    if (glass) {
+        GlassSurface(
+            accent = StateAccent,
+            onClick = onClick,
+            backdrop = backdrop,
+            modifier = modifier,
+            shape = CircleShape,
+            pressedScale = 1.04f,
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Rounded.Search,
+                    contentDescription = "搜索",
+                    tint = MiuixTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+    } else {
+        Box(
+            modifier
+                .clip(CircleShape)
+                .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.92f))
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Rounded.Search,
+                contentDescription = "搜索",
+                tint = MiuixTheme.colorScheme.onSurface,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
 }

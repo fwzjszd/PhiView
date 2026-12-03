@@ -185,6 +185,7 @@ class PhigrosClient(context: Context) {
                 analysis = analysis,
                 recommendations = recommendations,
                 rksHistory = history,
+                allRecords = records,
             )
         } catch (e: SocketTimeoutException) {
             throw IOException("网络连接超时，请检查网络后重试", e)

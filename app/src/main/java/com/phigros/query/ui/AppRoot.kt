@@ -48,7 +48,7 @@ import com.phigros.query.glass.LocalGlassScene
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private enum class AppPage { SETTINGS, GLASS_LAB, BACKGROUND, ABOUT, RULES }
+private enum class AppPage { SETTINGS, GLASS_LAB, BACKGROUND, ABOUT, RULES, SEARCH }
 
 @Composable
 fun AppRoot(viewModel: AppViewModel) {
@@ -195,6 +195,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                 liquidGlass = liquidGlass,
                                 hasBackground = hasBackground,
                                 backdrop = backdrop,
+                                onOpenSearch = { openRootPage(AppPage.SEARCH) },
                             )
                         }
                         RootTab.ANALYSIS -> CompositionLocalProvider(
@@ -309,6 +310,13 @@ fun AppRoot(viewModel: AppViewModel) {
                             liquidGlass = liquidGlass,
                             hasBackground = hasBackground,
                             backdrop = backdrop,
+                        )
+                        AppPage.SEARCH -> SearchScreen(
+                            viewModel = viewModel,
+                            liquidGlass = liquidGlass,
+                            hasBackground = hasBackground,
+                            backdrop = backdrop,
+                            onBack = { closePage() },
                         )
                     }
                 }

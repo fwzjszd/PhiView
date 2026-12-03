@@ -285,7 +285,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             local += RksPoint(now, rks)
             store.localRksHistory = local
         }
-        val merged = (fetched.rksHistory + local)
+        val merged = (fetched.rksHistory + local.takeLast(500))
             .sortedBy { it.timestamp }
             .distinctBy { it.timestamp }
         return fetched.copy(rksHistory = merged)
