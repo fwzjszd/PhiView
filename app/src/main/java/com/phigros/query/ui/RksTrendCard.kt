@@ -68,7 +68,7 @@ internal fun RksTrendCard(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "${points.size} 次云存档",
+                    text = "${points.size} 次记录",
                     fontSize = 11.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -77,7 +77,7 @@ internal fun RksTrendCard(
 
             if (points.size < 2) {
                 Text(
-                    text = "云存档历史不足，暂时无法绘制增长曲线。",
+                    text = "记录不足 2 次，多查分几次即可绘制增长曲线。",
                     fontSize = 12.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

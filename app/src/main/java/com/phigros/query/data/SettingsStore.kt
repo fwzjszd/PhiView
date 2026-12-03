@@ -89,6 +89,25 @@ class SettingsStore(context: Context) {
             prefs.edit().putBoolean(KEY_AGREEMENT, value).apply()
         }
 
+    /**
+     * RKS points recorded locally on every successful query. TapTap only keeps
+     * one latest save, so the cloud history alone cannot show growth.
+     */
+    var localRksHistory: List<RksPoint>
+        get() = prefs.getString(KEY_RKS_HISTORY, "").orEmpty()
+            .lineSequence()
+            .mapNotNull { line ->
+                val timestamp = line.substringBefore(':', "").toLongOrNull() ?: return@mapNotNull null
+                val rks = line.substringAfter(':', "").toDoubleOrNull() ?: return@mapNotNull null
+                RksPoint(timestamp, rks)
+            }
+            .toList()
+        set(value) {
+            val text = value.takeLast(MAX_RKS_POINTS)
+                .joinToString("\n") { "${it.timestamp}:${it.rks}" }
+            prefs.edit().putString(KEY_RKS_HISTORY, text).apply()
+        }
+
     /** Tuning values for one glass group (thumb / track / button). */
     fun glassSpecOf(group: String): String = prefs.getString("glass_spec_$group", "").orEmpty()
 
@@ -117,5 +136,7 @@ class SettingsStore(context: Context) {
         private const val KEY_CUSTOM_BACKGROUNDS = "custom_backgrounds"
         private const val KEY_GLASS_DISABLED_MASK = "glass_disabled_mask"
         private const val KEY_AGREEMENT = "agreement_accepted"
+        private const val KEY_RKS_HISTORY = "rks_history"
+        private const val MAX_RKS_POINTS = 500
     }
 }

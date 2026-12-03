@@ -9,6 +9,7 @@ import androidx.lifecycle.viewModelScope
 import com.phigros.query.data.AppSettings
 import com.phigros.query.data.PhigrosClient
 import com.phigros.query.data.QueryResult
+import com.phigros.query.data.RksPoint
 import com.phigros.query.data.SettingsStore
 import com.phigros.query.data.TapTapLoginClient
 import com.phigros.query.data.TapTapLoginClient.TapTapAuthException
@@ -256,7 +257,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         errorMessage = null
         viewModelScope.launch {
             try {
-                result = client.query(token, settings.globalServer)
+                val fetched = client.query(token, settings.globalServer)
+                result = recordLocalHistory(fetched)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (exception: Exception) {
@@ -265,6 +267,28 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 querying = false
             }
         }
+    }
+
+    /**
+     * Appends this query's RKS to the local history and merges it with the
+     * cloud-save history. TapTap only exposes the latest save, so without this
+     * the home trend card would always show a single cloud save.
+     */
+    private fun recordLocalHistory(fetched: QueryResult): QueryResult {
+        val rks = fetched.rankingScore.takeIf { it > 0.0 } ?: fetched.computedRks
+        if (rks <= 0.0) return fetched
+
+        val now = System.currentTimeMillis()
+        val local = store.localRksHistory.toMutableList()
+        val last = local.lastOrNull()
+        if (last == null || now - last.timestamp > 2_000L) {
+            local += RksPoint(now, rks)
+            store.localRksHistory = local
+        }
+        val merged = (fetched.rksHistory + local)
+            .sortedBy { it.timestamp }
+            .distinctBy { it.timestamp }
+        return fetched.copy(rksHistory = merged)
     }
 
     fun checkForUpdate() {
