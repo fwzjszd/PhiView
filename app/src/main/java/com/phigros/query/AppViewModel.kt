@@ -36,6 +36,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     var settings by mutableStateOf(store.load())
         private set
 
+    var agreementAccepted by mutableStateOf(store.agreementAccepted)
+        private set
+
+    fun acceptAgreement() {
+        store.agreementAccepted = true
+        agreementAccepted = true
+    }
+
     var tokenInput by mutableStateOf(settings.sessionToken)
         private set
 

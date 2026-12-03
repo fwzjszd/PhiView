@@ -82,6 +82,13 @@ class SettingsStore(context: Context) {
             prefs.edit().putInt(KEY_GLASS_DISABLED_MASK, value).apply()
         }
 
+    /** Whether the first-launch user agreement has been accepted. */
+    var agreementAccepted: Boolean
+        get() = prefs.getBoolean(KEY_AGREEMENT, false)
+        set(value) {
+            prefs.edit().putBoolean(KEY_AGREEMENT, value).apply()
+        }
+
     /** Tuning values for one glass group (thumb / track / button). */
     fun glassSpecOf(group: String): String = prefs.getString("glass_spec_$group", "").orEmpty()
 
@@ -109,5 +116,6 @@ class SettingsStore(context: Context) {
         private const val KEY_BACKGROUND_MASK = "background_mask"
         private const val KEY_CUSTOM_BACKGROUNDS = "custom_backgrounds"
         private const val KEY_GLASS_DISABLED_MASK = "glass_disabled_mask"
+        private const val KEY_AGREEMENT = "agreement_accepted"
     }
 }
