@@ -58,6 +58,7 @@ import com.phigros.query.AppViewModel
 import com.phigros.query.BuildConfig
 import com.phigros.query.R
 import com.phigros.query.data.SettingsStore
+import com.phigros.query.data.UpdateState
 import com.phigros.query.glass.GlassCapabilities
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -578,6 +579,7 @@ private fun TokenDialog(viewModel: AppViewModel, onDismiss: () -> Unit) {
 
 @Composable
 fun AboutScreen(
+    viewModel: AppViewModel,
     onBack: () -> Unit,
     liquidGlass: Boolean,
     hasBackground: Boolean,
@@ -621,11 +623,33 @@ fun AboutScreen(
                         color = MiuixTheme.colorScheme.onSurface,
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text(
-                        "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
-                        fontSize = 13.sp,
-                        color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "版本 ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})",
+                            fontSize = 13.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(StateAccent.copy(alpha = 0.14f))
+                                .clickable {
+                                    val state = viewModel.updateState
+                                    if (state !is UpdateState.Checking && state !is UpdateState.Downloading) {
+                                        viewModel.checkForUpdate()
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(
+                                text = if (viewModel.updateState is UpdateState.Checking) "检查中…" else "检查更新",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = StateAccent,
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "TapTap 云存档查分 · Best 30 与数据分析",
@@ -757,6 +781,8 @@ fun AboutScreen(
             onDismiss = { showApis = false },
         )
     }
+
+    UpdateDialog(viewModel = viewModel)
 }
 
 @Composable

@@ -12,10 +12,14 @@ import com.phigros.query.data.QueryResult
 import com.phigros.query.data.SettingsStore
 import com.phigros.query.data.TapTapLoginClient
 import com.phigros.query.data.TapTapLoginClient.TapTapAuthException
+import com.phigros.query.data.UpdateChecker
+import com.phigros.query.data.UpdateState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
@@ -64,6 +68,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     var loginLoading by mutableStateOf(false)
         private set
+
+    var updateState by mutableStateOf<UpdateState>(UpdateState.Hidden)
+        private set
+
+    private var updateJob: Job? = null
 
     init {
         if (settings.autoQuery && settings.sessionToken.isNotBlank()) {
@@ -248,6 +257,68 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 querying = false
             }
         }
+    }
+
+    fun checkForUpdate() {
+        updateJob?.cancel()
+        updateState = UpdateState.Checking
+        updateJob = viewModelScope.launch {
+            updateState = try {
+                val info = UpdateChecker.fetchLatest()
+                if (UpdateChecker.isNewer(info, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)) {
+                    UpdateState.Available(info)
+                } else {
+                    UpdateState.UpToDate
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (throwable: Throwable) {
+                UpdateState.Failed(throwable.message ?: "检查更新失败，请稍后重试")
+            }
+        }
+    }
+
+    fun dismissUpdate() {
+        if (updateState is UpdateState.Downloading) {
+            updateJob?.cancel()
+            updateJob = null
+        }
+        updateState = UpdateState.Hidden
+    }
+
+    fun downloadUpdate() {
+        val info = (updateState as? UpdateState.Available)?.info ?: return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            updateState = UpdateState.Downloading(info, 0f)
+            try {
+                val file = UpdateChecker.download(getApplication(), info) { progress ->
+                    updateState = UpdateState.Downloading(info, progress)
+                }
+                val valid = withContext(Dispatchers.IO) {
+                    UpdateChecker.verifySignature(getApplication(), file)
+                }
+                updateState = if (valid) {
+                    UpdateState.Ready(info, file)
+                } else {
+                    file.delete()
+                    UpdateState.Failed("安装包签名与当前应用不一致，已阻止安装")
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (throwable: Throwable) {
+                updateState = UpdateState.Failed(throwable.message ?: "下载失败，请检查网络后重试")
+            }
+        }
+    }
+
+    fun installUpdate() {
+        val ready = updateState as? UpdateState.Ready ?: return
+        runCatching { UpdateChecker.install(getApplication(), ready.file) }
+            .onSuccess { updateState = UpdateState.Hidden }
+            .onFailure {
+                updateState = UpdateState.Failed("无法启动安装器：${it.message ?: "未知错误"}")
+            }
     }
 
     private fun update(transform: (AppSettings) -> AppSettings) {

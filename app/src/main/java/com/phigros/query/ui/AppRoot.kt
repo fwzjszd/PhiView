@@ -298,6 +298,7 @@ fun AppRoot(viewModel: AppViewModel) {
                             onBack = { closePage() },
                         )
                         AppPage.ABOUT -> AboutScreen(
+                            viewModel = viewModel,
                             onBack = { closePage() },
                             liquidGlass = liquidGlass,
                             hasBackground = hasBackground,
