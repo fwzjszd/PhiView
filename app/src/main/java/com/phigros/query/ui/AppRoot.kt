@@ -60,6 +60,10 @@ fun AppRoot(viewModel: AppViewModel) {
     val pageStack = remember { mutableStateListOf<AppPage>() }
     var navigatingBack by remember { mutableStateOf(false) }
     val backdrop = rememberLayerBackdrop()
+    // Separate layer for the floating dock: it records background *and* page
+    // content so the glass bar can refract the cards underneath it. Cards keep
+    // sampling [backdrop] to avoid a self-referencing backdrop.
+    val dockBackdrop = rememberLayerBackdrop()
 
     var backgroundSelection by remember { mutableStateOf(store.backgroundSelection) }
     var backgroundBlur by remember { mutableFloatStateOf(store.backgroundBlur) }
@@ -133,76 +137,85 @@ fun AppRoot(viewModel: AppViewModel) {
     )
 
     Box(Modifier.fillMaxSize()) {
+        // Background and page content share the same backdrop layer, so the
+        // floating glass dock refracts the cards scrolling underneath it
+        // instead of only sampling the wallpaper.
         Box(
             Modifier
                 .fillMaxSize()
-                .layerBackdrop(backdrop),
+                .layerBackdrop(dockBackdrop),
         ) {
-            AppBackground(
-                selection = backgroundSelection,
-                color = MiuixTheme.colorScheme.background,
-                blurDp = backgroundBlur,
-                mask = backgroundMask,
-                modifier = Modifier.fillMaxSize(),
-            )
-        }
-
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    scaleX = 1f - 0.04f * rootCover
-                    scaleY = 1f - 0.04f * rootCover
-                    alpha = 1f - rootCover
-                },
-        ) {
-            HorizontalPager(
-                state = rootPagerState,
-                userScrollEnabled = currentPage == null,
-                modifier = Modifier.fillMaxSize(),
-            ) { pageIndex ->
-                when (RootTab.entries[pageIndex]) {
-                    RootTab.HOME -> CompositionLocalProvider(
-                        LocalGlassScene provides GlassScene.HOME_CARDS,
-                    ) {
-                        HomeScreen(
-                            viewModel = viewModel,
-                            liquidGlass = liquidGlass,
-                            hasBackground = hasBackground,
-                            backdrop = backdrop,
-                            onOpenSettings = { openRootPage(AppPage.SETTINGS) },
-                            onOpenOverview = { selectRootTab(RootTab.OVERVIEW) },
-                            onOpenRules = { openRootPage(AppPage.RULES) },
-                        )
-                    }
-                    RootTab.OVERVIEW -> CompositionLocalProvider(
-                        LocalGlassScene provides GlassScene.SUB_PAGE_CARDS,
-                    ) {
-                        OverviewScreen(
-                            viewModel = viewModel,
-                            liquidGlass = liquidGlass,
-                            hasBackground = hasBackground,
-                            backdrop = backdrop,
-                        )
-                    }
-                }
-            }
-        }
-
-        if (currentPage != null) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0x59000000))
-                    .pointerInput(currentPage) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                event.changes.forEach { it.consume() }
-                            }
-                        }
+                    .layerBackdrop(backdrop),
+            ) {
+                AppBackground(
+                    selection = backgroundSelection,
+                    color = MiuixTheme.colorScheme.background,
+                    blurDp = backgroundBlur,
+                    mask = backgroundMask,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = 1f - 0.04f * rootCover
+                        scaleY = 1f - 0.04f * rootCover
+                        alpha = 1f - rootCover
                     },
-            )
+            ) {
+                HorizontalPager(
+                    state = rootPagerState,
+                    userScrollEnabled = currentPage == null,
+                    modifier = Modifier.fillMaxSize(),
+                ) { pageIndex ->
+                    when (RootTab.entries[pageIndex]) {
+                        RootTab.HOME -> CompositionLocalProvider(
+                            LocalGlassScene provides GlassScene.HOME_CARDS,
+                        ) {
+                            HomeScreen(
+                                viewModel = viewModel,
+                                liquidGlass = liquidGlass,
+                                hasBackground = hasBackground,
+                                backdrop = backdrop,
+                                onOpenSettings = { openRootPage(AppPage.SETTINGS) },
+                                onOpenOverview = { selectRootTab(RootTab.OVERVIEW) },
+                                onOpenRules = { openRootPage(AppPage.RULES) },
+                            )
+                        }
+                        RootTab.OVERVIEW -> CompositionLocalProvider(
+                            LocalGlassScene provides GlassScene.SUB_PAGE_CARDS,
+                        ) {
+                            OverviewScreen(
+                                viewModel = viewModel,
+                                liquidGlass = liquidGlass,
+                                hasBackground = hasBackground,
+                                backdrop = backdrop,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (currentPage != null) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0x59000000))
+                        .pointerInput(currentPage) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                )
+            }
         }
 
         AnimatedContent(
@@ -302,7 +315,7 @@ fun AppRoot(viewModel: AppViewModel) {
                 onTabSelected = ::selectRootTab,
                 onOpenSettings = { openRootPage(AppPage.SETTINGS) },
                 liquidGlass = liquidGlass,
-                backdrop = backdrop,
+                backdrop = dockBackdrop,
             )
         }
 
