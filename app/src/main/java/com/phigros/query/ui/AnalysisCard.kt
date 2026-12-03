@@ -145,7 +145,7 @@ internal fun B30AnalysisCard(
             )
             Spacer(Modifier.height(2.dp))
 
-            val updated = analysis?.updatedAt?.takeIf { it.isNotBlank() } ?: "2026-12-02"
+            val updated = analysis?.updatedAt?.takeIf { it.isNotBlank() } ?: "2026-12-03"
             Text(
                 text = "标签来源 phib19.top 社区投票 · $updated · 本地近似",
                 fontSize = 9.sp,

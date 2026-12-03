@@ -146,6 +146,13 @@ class PhigrosClient(context: Context) {
             val b30Average = computedRks
             val rksBase = summary.rankingScore.takeIf { it > 0.0 } ?: computedRks
             val analysis = ChartAnalyzer.analyze(records, rksBase, tagDatabase)
+            val recommendations = TagRecommender.recommend(
+                analysis = analysis,
+                records = records,
+                tags = tagDatabase,
+                songs = songDatabase,
+                playerRks = rksBase,
+            )
 
             val statsByDifficulty = SaveParser.rankNames.take(4).map { rank ->
                 val rankRecords = records.filter { it.rank == rank }
@@ -176,6 +183,7 @@ class PhigrosClient(context: Context) {
                 statsByDifficulty = statsByDifficulty,
                 money = SaveParser.parseMoney(zipBytes),
                 analysis = analysis,
+                recommendations = recommendations,
                 rksHistory = history,
             )
         } catch (e: SocketTimeoutException) {

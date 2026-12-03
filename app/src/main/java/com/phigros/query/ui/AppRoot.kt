@@ -197,6 +197,16 @@ fun AppRoot(viewModel: AppViewModel) {
                                 backdrop = backdrop,
                             )
                         }
+                        RootTab.ANALYSIS -> CompositionLocalProvider(
+                            LocalGlassScene provides GlassScene.SUB_PAGE_CARDS,
+                        ) {
+                            AnalysisScreen(
+                                viewModel = viewModel,
+                                liquidGlass = liquidGlass,
+                                hasBackground = hasBackground,
+                                backdrop = backdrop,
+                            )
+                        }
                     }
                 }
             }

@@ -34,6 +34,7 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Leaderboard
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.runtime.Composable
@@ -92,8 +93,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Root tabs: home and overview. Settings lives behind the floating settings button. */
-internal enum class RootTab { HOME, OVERVIEW }
+/** Root tabs: home, overview and analysis. Settings lives behind the floating settings button. */
+internal enum class RootTab { HOME, OVERVIEW, ANALYSIS }
 
 @Composable
 internal fun CapsuleBottomBar(
@@ -549,10 +550,12 @@ private fun RowScope.CapsuleTabItem(
     val icon: ImageVector = when (tab) {
         RootTab.HOME -> Icons.Rounded.Home
         RootTab.OVERVIEW -> Icons.Rounded.Leaderboard
+        RootTab.ANALYSIS -> Icons.Rounded.Insights
     }
     val label = when (tab) {
         RootTab.HOME -> "首页"
         RootTab.OVERVIEW -> "概览"
+        RootTab.ANALYSIS -> "分析"
     }
     Column(
         modifier

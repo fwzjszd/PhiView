@@ -72,5 +72,6 @@ data class QueryResult(
     val statsByDifficulty: List<DifficultyStat>,
     val money: List<Int>,
     val analysis: ChartAnalysis? = null,
+    val recommendations: List<TagRecommendation> = emptyList(),
     val rksHistory: List<RksPoint> = emptyList(),
 )

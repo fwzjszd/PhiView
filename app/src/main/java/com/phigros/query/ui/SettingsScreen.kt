@@ -909,7 +909,7 @@ private val apiEntries = listOf(
         name = "社区标签数据",
         tag = "内置快照",
         description = "谱面标签与投票统计。",
-        credit = "来源 kyou.net.cn，快照日期 2026-12-01",
+        credit = "来源 phib19.top / kyou.net.cn，快照日期 2026-12-03",
         url = "https://kyou.net.cn",
     ),
     InfoEntry(
