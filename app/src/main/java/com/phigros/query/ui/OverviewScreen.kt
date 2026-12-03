@@ -267,7 +267,15 @@ private fun OverviewSummaryCard(
                     horizontalAlignment = Alignment.End,
                 ) {
                     if (result.challengeModeRank > 0) {
-                        ChallengeBadge(result.challengeModeRank)
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "CLG MOD",
+                                modifier = Modifier.padding(end = 4.dp),
+                                fontSize = 9.sp,
+                                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                            )
+                            ChallengeBadge(result.challengeModeRank)
+                        }
                     }
                     Row(
                         modifier = Modifier.padding(top = 2.dp),

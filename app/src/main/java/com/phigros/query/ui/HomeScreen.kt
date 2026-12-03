@@ -272,7 +272,16 @@ private fun HomeHeroCard(
                     horizontalAlignment = Alignment.End,
                 ) {
                     if (result != null && result.challengeModeRank > 0) {
-                        ChallengeBadge(result.challengeModeRank, numberColor = Color.White)
+                        Row(verticalAlignment = Alignment.Bottom) {
+                            Text(
+                                text = "CLG MOD",
+                                modifier = Modifier.padding(end = 4.dp),
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = ui.heroSecondaryText,
+                            )
+                            ChallengeBadge(result.challengeModeRank, numberColor = Color.White)
+                        }
                     }
                     Row(
                         modifier = Modifier.padding(top = 2.dp),
