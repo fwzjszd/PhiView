@@ -45,14 +45,34 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 
+/** Upper bound of the exported width; 1080p devices are exported at 2x. */
+private const val MAX_EXPORT_WIDTH = 2160f
+
 /**
  * Captures the whole LazyColumn as one tall bitmap by scrolling one viewport
  * at a time and stitching the PixelCopy frames together.
+ *
+ * Frames are captured at up to 2x the on-screen resolution (PixelCopy scales
+ * the source rect into the destination bitmap) so text stays crisp after the
+ * image is compressed by chat apps.
  */
 internal suspend fun exportLongImage(
     window: Window,
     listState: LazyListState,
     bottomLimit: Int,
+    boundsProvider: () -> Rect?,
+): Bitmap = try {
+    renderLongImage(window, listState, bottomLimit, 2f, boundsProvider)
+} catch (_: OutOfMemoryError) {
+    // Very long pages on low-memory devices fall back to native resolution.
+    renderLongImage(window, listState, bottomLimit, 1f, boundsProvider)
+}
+
+private suspend fun renderLongImage(
+    window: Window,
+    listState: LazyListState,
+    bottomLimit: Int,
+    maxScale: Float,
     boundsProvider: () -> Rect?,
 ): Bitmap {
     val savedIndex = listState.firstVisibleItemIndex
@@ -63,6 +83,7 @@ internal suspend fun exportLongImage(
     var width = 0
     var height = 0
     var capacity = 0
+    var completed = false
 
     fun ensureCapacity(required: Int) {
         if (result == null) {
@@ -92,8 +113,10 @@ internal suspend fun exportLongImage(
         val rectTop = bounds.top.roundToInt()
         val rectBottom = min(bounds.bottom.roundToInt(), bottomLimit)
             .coerceAtLeast(rectTop + 1)
-        width = bounds.width.roundToInt()
-        height = rectBottom - rectTop
+        val captureHeight = rectBottom - rectTop
+        val scale = min(maxScale, MAX_EXPORT_WIDTH / bounds.width)
+        width = (bounds.width * scale).roundToInt()
+        height = (captureHeight * scale).roundToInt()
         require(width > 0 && height > 0) { "页面尚未完成布局" }
         capacity = height * 4
         val pixelRect = android.graphics.Rect(
@@ -103,16 +126,18 @@ internal suspend fun exportLongImage(
             rectBottom,
         )
 
+        // total tracks the logical (unscaled) scroll distance.
         var total = 0
         var guard = 0
         while (guard++ < 80) {
-            val frame = captureWindow(window, pixelRect)
-            ensureCapacity(total + frame.height)
-            resultCanvas!!.drawBitmap(frame, 0f, total.toFloat(), null)
+            val frame = captureWindow(window, pixelRect, scale)
+            val offsetY = (total * scale).roundToInt()
+            ensureCapacity(offsetY + frame.height)
+            resultCanvas!!.drawBitmap(frame, 0f, offsetY.toFloat(), null)
             frame.recycle()
 
             if (!listState.canScrollForward) break
-            val consumed = listState.scrollBy(height.toFloat())
+            val consumed = listState.scrollBy(captureHeight.toFloat())
             if (consumed < 1f) break
             total += consumed.roundToInt()
             withFrameNanos { }
@@ -122,30 +147,46 @@ internal suspend fun exportLongImage(
         val stitched = result ?: error("未能捕获页面")
         val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()
         val contentBottom = if (lastVisible != null) {
-            total + lastVisible.offset + lastVisible.size
+            ((total + lastVisible.offset + lastVisible.size) * scale).roundToInt()
         } else {
-            total + height
+            ((total + captureHeight) * scale).roundToInt()
         }
+        val stitchedBottom = (total * scale).roundToInt() + height
         val usedHeight = contentBottom
             .coerceAtLeast(height)
-            .coerceAtMost(min(total + height, stitched.height))
-        return if (usedHeight >= stitched.height) {
+            .coerceAtMost(min(stitchedBottom, stitched.height))
+        val output = if (usedHeight >= stitched.height) {
             stitched
         } else {
             val cropped = Bitmap.createBitmap(stitched, 0, 0, width, usedHeight)
             stitched.recycle()
             cropped
         }
+        completed = true
+        return output
     } finally {
+        if (!completed) {
+            result?.recycle()
+        }
         withContext(NonCancellable) {
             listState.scrollToItem(savedIndex, savedOffset)
         }
     }
 }
 
-private suspend fun captureWindow(window: Window, rect: android.graphics.Rect): Bitmap =
+private suspend fun captureWindow(
+    window: Window,
+    rect: android.graphics.Rect,
+    scale: Float,
+): Bitmap =
     suspendCancellableCoroutine { continuation ->
-        val bitmap = Bitmap.createBitmap(rect.width(), rect.height(), Bitmap.Config.ARGB_8888)
+        // PixelCopy scales the source rect into the destination bitmap, so a
+        // larger destination yields a higher-resolution frame.
+        val bitmap = Bitmap.createBitmap(
+            (rect.width() * scale).roundToInt(),
+            (rect.height() * scale).roundToInt(),
+            Bitmap.Config.ARGB_8888,
+        )
         PixelCopy.request(
             window,
             rect,

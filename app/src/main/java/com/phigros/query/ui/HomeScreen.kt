@@ -143,6 +143,17 @@ fun HomeScreen(
                 )
             }
 
+            if (result != null) {
+                item {
+                    RksTrendCard(
+                        result = result,
+                        liquidGlass = liquidGlass,
+                        hasBackground = hasBackground,
+                        backdrop = backdrop,
+                    )
+                }
+            }
+
             item {
                 GlassBarButton(
                     icon = Icons.Rounded.Calculate,

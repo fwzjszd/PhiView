@@ -17,7 +17,7 @@ android {
         applicationId = "com.phigros.query"
         minSdk = 26
         targetSdk = 36
-        versionCode = 33
+        versionCode = 35
         versionName = "1.1.9"
 
         val buildTime = SimpleDateFormat(

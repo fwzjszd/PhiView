@@ -53,16 +53,31 @@ class PhigrosClient(context: Context) {
 
             var latest: JSONObject? = null
             var latestTime = ""
+            val rksHistory = ArrayList<RksPoint>()
             for (index in 0 until saves.length()) {
                 val item = saves.optJSONObject(index) ?: continue
                 if (item.optJSONObject("gameFile") == null) continue
                 val modified = saveTimestamp(item)
+                val historySummary = SaveParser.parseSummary(
+                    item.optString("summary").takeIf { it.isNotBlank() },
+                )
+                if (historySummary.rankingScore > 0.0 && modified.isNotBlank()) {
+                    val timestamp = runCatching {
+                        Instant.parse(modified).toEpochMilli()
+                    }.getOrDefault(0L)
+                    if (timestamp > 0L) {
+                        rksHistory += RksPoint(timestamp, historySummary.rankingScore)
+                    }
+                }
                 if (latest == null || modified > latestTime) {
                     latest = item
                     latestTime = modified
                 }
             }
             val save = latest ?: throw IOException("未找到可用的云存档，请确认已开启云存档同步")
+            val history = rksHistory
+                .sortedBy { it.timestamp }
+                .distinctBy { it.timestamp }
 
             val summary = SaveParser.parseSummary(save.optString("summary").takeIf { it.isNotBlank() })
             val saveUrl = save.getJSONObject("gameFile").optString("url")
@@ -161,6 +176,7 @@ class PhigrosClient(context: Context) {
                 statsByDifficulty = statsByDifficulty,
                 money = SaveParser.parseMoney(zipBytes),
                 analysis = analysis,
+                rksHistory = history,
             )
         } catch (e: SocketTimeoutException) {
             throw IOException("网络连接超时，请检查网络后重试", e)

@@ -392,7 +392,7 @@ private fun DifficultyStatsTable(stats: List<DifficultyStat>) {
         Spacer(Modifier.height(6.dp))
         StatTableRow("C", stats.map { it.clearCount }, MiuixTheme.colorScheme.onSurface)
         StatTableRow("FC", stats.map { it.fullComboCount }, StateCyan)
-        StatTableRow("AP", stats.map { it.phiCount }, StateSuccess)
+        StatTableRow("AP", stats.map { it.phiCount }, StateWarning)
         Spacer(Modifier.height(4.dp))
         Text(
             text = "C 通关 · FC Full Combo · AP All Perfect",

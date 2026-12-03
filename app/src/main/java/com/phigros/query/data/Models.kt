@@ -46,6 +46,12 @@ data class DifficultyStat(
     val phiCount: Int,
 )
 
+/** One historical cloud save used to draw the RKS growth curve. */
+data class RksPoint(
+    val timestamp: Long,
+    val rks: Double,
+)
+
 data class QueryResult(
     val playerName: String,
     val avatar: String,
@@ -66,4 +72,5 @@ data class QueryResult(
     val statsByDifficulty: List<DifficultyStat>,
     val money: List<Int>,
     val analysis: ChartAnalysis? = null,
+    val rksHistory: List<RksPoint> = emptyList(),
 )
