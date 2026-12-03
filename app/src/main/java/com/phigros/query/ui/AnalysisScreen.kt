@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,7 +102,42 @@ fun AnalysisScreen(
                 item { AdviceCard(report, liquidGlass, hasBackground, backdrop) }
                 item { PushCandidateCard(report, liquidGlass, hasBackground, backdrop) }
             }
+            item { AnalysisDisclaimer() }
         }
+    }
+}
+
+@Composable
+private fun AnalysisDisclaimer() {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 10.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(
+            "数据来源：TapTap 云存档中的官方 Best 30，经本地规则计算。",
+            fontSize = 10.sp,
+            lineHeight = 15.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            "分析结果与推荐仅供参考，不代表官方评价，请以游戏内显示为准。",
+            fontSize = 10.sp,
+            lineHeight = 15.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(3.dp))
+        Text(
+            "非官方工具，与 Pigeon Games 无隶属关系。",
+            fontSize = 10.sp,
+            lineHeight = 15.sp,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.7f),
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
