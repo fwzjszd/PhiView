@@ -34,10 +34,13 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phigros.query.R
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -49,6 +52,7 @@ import kotlin.math.sin
 private val SplashBackground = Color(0xFF0B0F14)
 private val SplashCyan = Color(0xFF6FE8FF)
 private val SplashWord = "Phi-Query"
+private val LogoFont = FontFamily(Font(R.font.saira_regular))
 
 /**
  * Cold-start splash: a dark mask with a glowing "Phi-Query" wordmark on top.
@@ -64,7 +68,7 @@ fun PhiQuerySplash(onFinished: () -> Unit) {
     val subtitleScale = remember { Animatable(0.96f) }
     val glowRadius = with(LocalDensity.current) { 300.dp.toPx() }
     val screenWidth = LocalConfiguration.current.screenWidthDp
-    val logoSize = (screenWidth * 0.115f).coerceIn(30f, 48f).sp
+    val logoSize = (screenWidth * 0.12f).coerceIn(32f, 50f).sp
     var exiting by remember { mutableStateOf(false) }
     var finished by remember { mutableStateOf(false) }
 
@@ -100,13 +104,10 @@ fun PhiQuerySplash(onFinished: () -> Unit) {
         }
         launch { wordAlpha.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
         launch { wordScale.animateTo(1f, tween(600, easing = FastOutSlowInEasing)) }
-        launch {
-            delay(480)
-            launch { subtitleAlpha.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
-            launch { subtitleOffset.animateTo(0f, tween(650, easing = FastOutSlowInEasing)) }
-            launch { subtitleScale.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
-        }
-        delay(1650)
+        launch { subtitleAlpha.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+        launch { subtitleOffset.animateTo(0f, tween(650, easing = FastOutSlowInEasing)) }
+        launch { subtitleScale.animateTo(1f, tween(650, easing = FastOutSlowInEasing)) }
+        delay(1700)
         if (!exiting) {
             exiting = true
             playExit()
@@ -223,6 +224,7 @@ private fun LogoLayer(logoSize: androidx.compose.ui.unit.TextUnit, color: Color,
         style = TextStyle(
             color = color,
             fontSize = logoSize,
+            fontFamily = LogoFont,
             fontWeight = FontWeight.Normal,
             letterSpacing = 0.5.sp,
             shadow = Shadow(

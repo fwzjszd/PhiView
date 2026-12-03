@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kyant.backdrop.Backdrop
 import com.phigros.query.AppViewModel
 import com.phigros.query.BuildConfig
@@ -588,6 +589,7 @@ fun AboutScreen(
     val context = LocalContext.current
     var showLicenses by remember { mutableStateOf(false) }
     var showApis by remember { mutableStateOf(false) }
+    var showAgreement by remember { mutableStateOf(false) }
     SubPageScaffold(
         title = "关于",
         onBack = onBack,
@@ -738,6 +740,18 @@ fun AboutScreen(
             }
             item {
                 SettingRow(
+                    icon = Icons.Rounded.Info,
+                    title = "用户协议与免责声明",
+                    summary = "",
+                    valueText = null,
+                    onClick = { showAgreement = true },
+                    glass = liquidGlass,
+                    backdrop = backdrop,
+                    hasBackground = hasBackground,
+                )
+            }
+            item {
+                SettingRow(
                     icon = Icons.Rounded.Code,
                     title = "开放源代码许可",
                     summary = "",
@@ -780,6 +794,18 @@ fun AboutScreen(
             accent = StateCyan,
             onDismiss = { showApis = false },
         )
+    }
+    if (showAgreement) {
+        Dialog(
+            onDismissRequest = { showAgreement = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            AgreementScreen(
+                active = true,
+                readOnly = true,
+                onAccept = { showAgreement = false },
+            )
+        }
     }
 
     UpdateDialog(viewModel = viewModel)

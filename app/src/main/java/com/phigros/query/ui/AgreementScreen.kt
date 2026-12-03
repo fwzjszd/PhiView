@@ -43,9 +43,9 @@ private val agreementSections = listOf(
         "使用扫码登录即表示你本人授权本应用读取该 TapTap 账号下的 Phigros 云存档。" +
         "登录凭证（Session Token）仅保存在本机应用私有目录，不会上传到任何第三方服务器；" +
         "本应用不读取、不存储他人的账号或成绩数据。",
-    "3. 第三方接口与可用性" to
-        "登录与云存档读取依赖 TapTap 未公开文档化的接口，版本检查依赖 GitHub 公共接口。" +
-        "这些接口可能随时调整、限流或失效，因此本应用不保证服务的连续性、及时性与数据完全准确。",
+    "3. 第三方服务" to
+        "登录、云存档读取与版本检查依赖 TapTap、GitHub 等第三方服务提供的接口。" +
+        "这些服务可能调整、限流或中断，因此本应用不保证服务的连续性、及时性与数据完全准确。",
     "4. 使用风险" to
         "因使用本工具导致的账号异常、数据偏差、设备问题或其他任何后果，由使用者自行承担。" +
         "请勿将本工具用于商业用途、代打、账号交易，或任何破坏游戏公平性与他人权益的行为。",
@@ -66,10 +66,14 @@ private val agreementSections = listOf(
  * after the splash is gone, so the terms cannot be accepted instantly.
  */
 @Composable
-fun AgreementScreen(active: Boolean, onAccept: () -> Unit) {
-    var remaining by rememberSaveable { mutableStateOf(10) }
-    LaunchedEffect(active) {
-        if (!active) return@LaunchedEffect
+fun AgreementScreen(
+    active: Boolean,
+    onAccept: () -> Unit,
+    readOnly: Boolean = false,
+) {
+    var remaining by rememberSaveable { mutableStateOf(if (readOnly) 0 else 10) }
+    LaunchedEffect(active, readOnly) {
+        if (readOnly || !active) return@LaunchedEffect
         while (remaining > 0) {
             delay(1000)
             remaining -= 1
@@ -150,7 +154,11 @@ fun AgreementScreen(active: Boolean, onAccept: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             BasicText(
-                text = if (enabled) "确认并进入应用" else "确认（${remaining}s）",
+                text = when {
+                    readOnly -> "返回"
+                    enabled -> "确认并进入应用"
+                    else -> "确认（${remaining}s）"
+                },
                 style = TextStyle(
                     color = if (enabled) Color(0xFF06222A) else Color.White.copy(alpha = 0.45f),
                     fontSize = 15.sp,
@@ -160,7 +168,11 @@ fun AgreementScreen(active: Boolean, onAccept: () -> Unit) {
         }
         Spacer(Modifier.height(8.dp))
         BasicText(
-            text = if (enabled) "点击即表示你已阅读并同意上述条款" else "请阅读条款，计时结束后即可确认",
+            text = when {
+                readOnly -> "本协议仅用于说明功能与免责事项"
+                enabled -> "点击即表示你已阅读并同意上述条款"
+                else -> "请阅读条款，计时结束后即可确认"
+            },
             style = TextStyle(
                 color = Color.White.copy(alpha = 0.38f),
                 fontSize = 10.sp,
