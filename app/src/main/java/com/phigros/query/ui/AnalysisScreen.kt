@@ -378,7 +378,7 @@ private fun RecommendationCard(
                 }
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "推荐按“标签投票数 + 难度接近当前 RKS”排序，已排除接近满分的谱面。",
+                    "推荐按“标签投票数 + 难度接近当前 RKS”排序，不要求已打过；仅排除已 PHI 或 ≥ 980,000 的谱面。",
                     fontSize = 9.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )
@@ -412,8 +412,9 @@ private fun RecommendationSection(recommendation: TagRecommendation) {
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+                val played = chart.bestScore?.let { "已打 ${formatScore(it)}" } ?: "未打"
                 Text(
-                    "${formatDifficulty(chart.difficulty)} 级 · ${chart.tagVotes} 票",
+                    "${formatDifficulty(chart.difficulty)} 级 · ${chart.tagVotes} 票 · $played",
                     fontSize = 10.sp,
                     color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
                 )

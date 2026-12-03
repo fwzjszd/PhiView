@@ -306,6 +306,8 @@ data class RecommendedChart(
     val rank: String,
     val difficulty: Double,
     val tagVotes: Int,
+    /** Null when the chart has never been played. */
+    val bestScore: Int? = null,
 )
 
 data class TagRecommendation(
@@ -316,8 +318,9 @@ data class TagRecommendation(
 )
 
 /**
- * Picks charts that emphasize the player's weakest tags. Candidates are limited
- * to a playable difficulty window and charts that are not already near maxed.
+ * Picks charts that emphasize the player's weakest tags. Played status is not a
+ * requirement: any chart in the song database that matches the tag and fits the
+ * difficulty window is eligible. Only charts already PHI / >= 980k are skipped.
  */
 object TagRecommender {
 
@@ -335,26 +338,34 @@ object TagRecommender {
             played["$base|${record.rank.uppercase()}"] = record
         }
         val target = if (playerRks > 0.0) playerRks else 13.0
-        val minDifficulty = target - 2.0
-        val maxDifficulty = target + 1.5
-        return analysis.weakTags.take(3).mapNotNull { tag ->
-            val charts = tags.taggedCharts(tag.id).mapNotNull { tagged ->
+
+        fun candidates(tagId: Int, windowDown: Double, windowUp: Double): List<RecommendedChart> =
+            tags.taggedCharts(tagId).mapNotNull { tagged ->
                 val info = songs.find(tagged.songId) ?: return@mapNotNull null
                 val difficulty = info.difficulties[tagged.rank.uppercase()] ?: return@mapNotNull null
-                if (difficulty < minDifficulty || difficulty > maxDifficulty) return@mapNotNull null
+                if (difficulty < target - windowDown || difficulty > target + windowUp) {
+                    return@mapNotNull null
+                }
                 val record = played["${tagged.songId}|${tagged.rank.uppercase()}"]
-                if (record != null && (record.isPhi || record.score >= 980_000)) return@mapNotNull null
+                if (record != null && (record.isPhi || record.score >= 980_000)) {
+                    return@mapNotNull null
+                }
                 RecommendedChart(
                     songId = tagged.songId,
                     songName = info.name,
                     rank = tagged.rank.uppercase(),
                     difficulty = difficulty,
                     tagVotes = tagged.votes,
+                    bestScore = record?.score,
                 )
             }.sortedWith(
                 compareByDescending<RecommendedChart> { it.tagVotes }
                     .thenBy { kotlin.math.abs(it.difficulty - target) },
             ).take(3)
+
+        return analysis.weakTags.take(3).mapNotNull { tag ->
+            // Widen the window when the player's RKS band has too few tagged charts.
+            val charts = candidates(tag.id, 2.0, 1.5).ifEmpty { candidates(tag.id, 3.0, 2.5) }
             if (charts.isEmpty()) {
                 null
             } else {
