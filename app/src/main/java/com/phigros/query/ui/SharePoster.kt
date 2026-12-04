@@ -140,7 +140,7 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
     }
     drawSectionBand(canvas, analysisBandTop + bandH / 2f, "B30 数据分析")
     drawAnalysisPanels(canvas, result, analysisTop, panelH)
-    drawFooter(canvas, result, footerTop)
+    drawFooter(context, canvas, result, footerTop)
     return bitmap
 }
 
@@ -986,15 +986,27 @@ private fun drawSlash(canvas: Canvas, centerX: Float, centerY: Float, paint: Pai
     canvas.drawPath(path, paint)
 }
 
-private fun drawFooter(canvas: Canvas, result: QueryResult, top: Float) {
-    drawText(
-        canvas,
-        "PhigrosQuery",
-        POSTER_WIDTH / 2f,
-        top + 44f,
-        textPaint(38f, TEXT_PRIMARY, bold = true).apply { letterSpacing = 0.1f },
-        Paint.Align.CENTER,
-    )
+private fun drawFooter(context: Context, canvas: Canvas, result: QueryResult, top: Float) {
+    // Same Saira wordmark + cyan glow as the cold-start splash ("Phi-Query").
+    val logoFont = ResourcesCompat.getFont(context, R.font.saira_regular)
+    val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        typeface = logoFont
+        textSize = 40f
+        textAlign = Paint.Align.CENTER
+        letterSpacing = 0.02f
+    }
+    val centerX = POSTER_WIDTH / 2f
+    val baseline = top + 48f
+    logoPaint.color = withAlpha(0xFF6FE8FF.toInt(), 0.32f)
+    logoPaint.setShadowLayer(34f, 0f, 0f, 0xFF6FE8FF.toInt())
+    canvas.drawText("Phi-Query", centerX, baseline, logoPaint)
+    logoPaint.color = withAlpha(0xFF6FE8FF.toInt(), 0.55f)
+    logoPaint.setShadowLayer(18f, 0f, 0f, 0xFF6FE8FF.toInt())
+    canvas.drawText("Phi-Query", centerX, baseline, logoPaint)
+    logoPaint.color = TEXT_PRIMARY
+    logoPaint.setShadowLayer(10f, 0f, 0f, 0xFF6FE8FF.toInt())
+    canvas.drawText("Phi-Query", centerX, baseline, logoPaint)
+
     drawText(
         canvas,
         "BEST 30 成绩分享图 · v${BuildConfig.VERSION_NAME}",
