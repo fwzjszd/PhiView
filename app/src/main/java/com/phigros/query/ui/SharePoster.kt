@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.core.content.res.ResourcesCompat
 import com.phigros.query.BuildConfig
 import com.phigros.query.R
 import com.phigros.query.data.CoverRepository
@@ -114,7 +115,7 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
     val bitmap = Bitmap.createBitmap(POSTER_WIDTH, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
     drawBackground(canvas, height)
-    drawHeader(canvas, result, avatar, margin)
+    drawHeader(context, canvas, result, avatar, margin)
     drawScoreGrid(
         canvas = canvas,
         records = records,
@@ -228,7 +229,13 @@ private fun drawBackground(canvas: Canvas, height: Int) {
     canvas.drawRect(0f, height * 0.45f, POSTER_WIDTH.toFloat(), height.toFloat(), bottomGlow)
 }
 
-private fun drawHeader(canvas: Canvas, result: QueryResult, avatar: Bitmap?, margin: Float) {
+private fun drawHeader(
+    context: Context,
+    canvas: Canvas,
+    result: QueryResult,
+    avatar: Bitmap?,
+    margin: Float,
+) {
     drawText(
         canvas,
         result.updatedAt.ifBlank { "--" },
@@ -243,22 +250,15 @@ private fun drawHeader(canvas: Canvas, result: QueryResult, avatar: Bitmap?, mar
     drawAvatar(canvas, avatar, result.playerName, avatarRect)
 
     if (result.challengeModeRank > 0) {
-        val badge = RectF(avatarRect.right - 34f, 58f, avatarRect.right + 44f, 96f)
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B1710.toInt() }
-        canvas.drawRoundRect(badge, 8f, 8f, fill)
-        val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = GOLD
-            style = Paint.Style.STROKE
-            strokeWidth = 2f
-        }
-        canvas.drawRoundRect(badge, 8f, 8f, stroke)
-        drawText(
-            canvas,
-            result.challengeModeRank.toString(),
-            badge.centerX(),
-            badge.centerY() + 9f,
-            textPaint(22f, GOLD, bold = true),
-            Paint.Align.CENTER,
+        // Same challenge-mode badge as the in-app overview (colour tier slashes
+        // plus the last two digits), instead of the raw three-digit code.
+        drawChallengeBadge(
+            context = context,
+            canvas = canvas,
+            code = result.challengeModeRank,
+            right = avatarRect.right + 24f,
+            top = 54f,
+            slashHeight = 34f,
         )
     }
 
@@ -301,6 +301,157 @@ private fun drawHeader(canvas: Canvas, result: QueryResult, avatar: Bitmap?, mar
     )
 
     drawStatsTable(canvas, result, margin)
+}
+
+private fun drawChallengeBadge(
+    context: Context,
+    canvas: Canvas,
+    code: Int,
+    right: Float,
+    top: Float,
+    slashHeight: Float,
+) {
+    val rank = code / 100
+    val level = code % 100
+    val width = slashHeight * 3f
+    val left = right - width
+    val topInset = slashHeight * 0.08f
+    val slashWidth = slashHeight * 0.167f
+    val slant = slashHeight * 0.244f
+    val slashTop = top + topInset + slashHeight * 0.32f
+    val slashBottom = top + topInset + slashHeight * 1.32f
+
+    val bandColor = challengeBandColor(rank)
+    val band = Path().apply {
+        moveTo(left + slant + slashWidth, slashTop)
+        lineTo(right - slashWidth, slashTop)
+        lineTo(right - slant - slashWidth, slashBottom)
+        lineTo(left + slashWidth, slashBottom)
+        close()
+    }
+    val bandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = if (rank == 5) {
+            LinearGradient(
+                left, top, right, top,
+                intArrayOf(
+                    withAlpha(0xFFFF5C7A.toInt(), 0.10f),
+                    withAlpha(0xFFFF5C7A.toInt(), 0.50f),
+                    withAlpha(0xFFFFC845.toInt(), 0.50f),
+                    withAlpha(0xFF5BE38A.toInt(), 0.50f),
+                    withAlpha(0xFF4DA3FF.toInt(), 0.50f),
+                    withAlpha(0xFFC06BFF.toInt(), 0.50f),
+                    withAlpha(0xFFC06BFF.toInt(), 0.10f),
+                ),
+                floatArrayOf(0f, 0.17f, 0.33f, 0.5f, 0.67f, 0.83f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        } else {
+            LinearGradient(
+                left, top, right, top,
+                intArrayOf(
+                    withAlpha(bandColor, 0.02f),
+                    withAlpha(bandColor, 0.34f),
+                    withAlpha(bandColor, 0.34f),
+                    withAlpha(bandColor, 0.02f),
+                ),
+                floatArrayOf(0f, 0.25f, 0.75f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+    }
+    canvas.drawPath(band, bandPaint)
+    if (rank != 5) {
+        val vertical = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                left, slashTop, left, slashBottom,
+                intArrayOf(
+                    withAlpha(bandColor, 0f),
+                    withAlpha(bandColor, 0.30f),
+                    withAlpha(bandColor, 0.30f),
+                    withAlpha(bandColor, 0f),
+                ),
+                floatArrayOf(0f, 0.25f, 0.75f, 1f),
+                Shader.TileMode.CLAMP,
+            )
+        }
+        canvas.drawPath(band, vertical)
+    }
+
+    val slashPaint = if (rank == 5) {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                left, top, right, top,
+                intArrayOf(
+                    0xFFFF5C7A.toInt(),
+                    0xFFFFC845.toInt(),
+                    0xFF5BE38A.toInt(),
+                    0xFF4DA3FF.toInt(),
+                    0xFFC06BFF.toInt(),
+                ),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+        }
+    } else {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply { color = challengeSlashColor(rank) }
+    }
+    val leftSlash = Path().apply {
+        moveTo(left + slant, slashTop)
+        lineTo(left + slant + slashWidth, slashTop)
+        lineTo(left + slashWidth, slashBottom)
+        lineTo(left, slashBottom)
+        close()
+    }
+    val rightSlash = Path().apply {
+        moveTo(right - slashWidth, slashTop)
+        lineTo(right, slashTop)
+        lineTo(right - slant, slashBottom)
+        lineTo(right - slant - slashWidth, slashBottom)
+        close()
+    }
+    canvas.drawPath(leftSlash, slashPaint)
+    canvas.drawPath(rightSlash, slashPaint)
+
+    val typeface = ResourcesCompat.getFont(context, R.font.saira_light)
+        ?.let { Typeface.create(it, Typeface.ITALIC) }
+        ?: Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD_ITALIC)
+    val numberPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        this.typeface = typeface
+        textSize = slashHeight * 1.43f
+        color = TEXT_PRIMARY
+        textAlign = Paint.Align.CENTER
+    }
+    canvas.save()
+    canvas.scale(0.92f, 1f, left + width / 2f, top)
+    canvas.drawText(
+        level.toString(),
+        left + width / 2f,
+        top + topInset + slashHeight,
+        numberPaint,
+    )
+    canvas.restore()
+}
+
+private fun challengeSlashColor(rank: Int): Int = when (rank) {
+    1 -> 0xFF44D17C.toInt()
+    2 -> 0xFF4DA3FF.toInt()
+    3 -> 0xFFF47B2A.toInt()
+    4 -> 0xFFFFC845.toInt()
+    else -> 0xFFB8B8B8.toInt()
+}
+
+private fun challengeBandColor(rank: Int): Int = when (rank) {
+    1 -> 0xFF8EF0B4.toInt()
+    2 -> 0xFF9CCBFF.toInt()
+    3 -> 0xFFFFB482.toInt()
+    4 -> 0xFFFFE0A0.toInt()
+    5 -> 0xFFFFD0B0.toInt()
+    else -> 0xFFD8D8D8.toInt()
+}
+
+private fun withAlpha(color: Int, alpha: Float): Int {
+    val a = (alpha.coerceIn(0f, 1f) * 255f).roundToInt()
+    return (color and 0x00FFFFFF) or (a shl 24)
 }
 
 private fun drawStatsTable(canvas: Canvas, result: QueryResult, margin: Float) {
