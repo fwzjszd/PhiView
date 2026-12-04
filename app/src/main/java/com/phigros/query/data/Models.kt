@@ -7,6 +7,12 @@ data class LevelScore(
     val fullCombo: Boolean,
 )
 
+/** Decoded contents of the `gameProgress` entry, refreshed with every cloud save. */
+data class GameProgress(
+    val challengeModeRank: Int = 0,
+    val money: List<Int> = List(5) { 0 },
+)
+
 /** Decoded contents of the `summary` field of a cloud save. */
 data class SaveSummary(
     val saveVersion: Int = 0,

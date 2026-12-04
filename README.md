@@ -258,7 +258,7 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 版本信息
 
-- 当前版本：`1.1.9`（versionCode 35）
+- 当前版本：`1.1.9`（versionCode 48）
 - 包名：`com.phigros.query`
 - 项目名：`PhigrosQuery`
 

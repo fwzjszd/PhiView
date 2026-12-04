@@ -8,6 +8,8 @@ import java.io.ByteArrayOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.Base64
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -84,6 +86,37 @@ class SaveParserTest {
         assertEquals(15.35, parsed.rankingScore, 0.001)
         assertEquals(100, parsed.gameVersion)
         assertEquals("avatar_1", parsed.avatar)
+    }
+
+    @Test
+    fun parsesGameProgressChallengeRankAndMoney() {
+        val payload = ByteArrayOutputStream().apply {
+            write(0b0001) // packed progress flags
+            writeString(this, "") // completed chapters
+            writeVarInt(this, 3) // songUpdateInfo
+            writeShortLE(this, 445) // challengeModeRank
+            repeat(5) { writeVarInt(this, 10) } // KiB / MiB / GiB / TiB / PiB
+        }.toByteArray()
+
+        val cipher = Cipher.getInstance("AES/CBC/PKCS5Padding")
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv))
+        val encrypted = cipher.doFinal(payload)
+        val entry = ByteArrayOutputStream().apply {
+            write(1) // entry version
+            write(encrypted)
+        }.toByteArray()
+
+        val zip = ByteArrayOutputStream().apply {
+            ZipOutputStream(this).use { stream ->
+                stream.putNextEntry(ZipEntry("gameProgress"))
+                stream.write(entry)
+                stream.closeEntry()
+            }
+        }.toByteArray()
+
+        val progress = SaveParser.parseGameProgress(zip)
+        assertEquals(445, progress.challengeModeRank)
+        assertEquals(listOf(10, 10, 10, 10, 10), progress.money)
     }
 
     @Test

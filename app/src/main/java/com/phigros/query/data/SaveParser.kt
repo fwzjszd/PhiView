@@ -28,20 +28,28 @@ object SaveParser {
         extractEntry(zipBytes, "gameRecord")
             ?: throw IllegalStateException("云存档中未找到 gameRecord，请确认存档版本")
 
-    /** In-game currency ("Data"), stored as [KiB, MiB, GiB, TiB, PiB]. */
-    fun parseMoney(zipBytes: ByteArray): List<Int> {
-        val entry = extractEntry(zipBytes, "gameProgress") ?: return List(5) { 0 }
-        if (entry.size < 2) return List(5) { 0 }
+    /**
+     * Decode `gameProgress`, the save entry that carries the current challenge
+     * mode rank and the in-game currency ("Data", [KiB, MiB, GiB, TiB, PiB]).
+     * It is part of the downloaded save file, so both values refresh together
+     * with the chart records on every query.
+     */
+    fun parseGameProgress(zipBytes: ByteArray): GameProgress {
+        val entry = extractEntry(zipBytes, "gameProgress") ?: return GameProgress()
+        if (entry.size < 2) return GameProgress()
         val payload = runCatching { decryptPayload(entry.copyOfRange(1, entry.size)) }
-            .getOrNull() ?: return List(5) { 0 }
+            .getOrNull() ?: return GameProgress()
         val reader = ByteReader(payload)
         return runCatching {
             reader.u8()          // progress flags
             reader.readString()  // completed chapters
             reader.varInt()      // songUpdateInfo
-            reader.u16le()       // challengeModeRank
-            List(5) { reader.varInt() }
-        }.getOrDefault(List(5) { 0 })
+            val challengeModeRank = reader.u16le()
+            GameProgress(
+                challengeModeRank = challengeModeRank,
+                money = List(5) { reader.varInt() },
+            )
+        }.getOrDefault(GameProgress())
     }
 
     private fun extractEntry(zipBytes: ByteArray, entryName: String): ByteArray? {

@@ -11,8 +11,11 @@ import java.net.URL
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import javax.net.ssl.SSLException
 
 /**
@@ -86,6 +89,10 @@ class PhigrosClient(context: Context) {
             val zipBytes = requestBytes(saveUrl)
             val recordBytes = SaveParser.extractGameRecord(zipBytes)
             val charts = SaveParser.parseGameRecord(recordBytes)
+            // The challenge rank lives in gameProgress, which is downloaded
+            // with the save itself; reading it here keeps it in sync with the
+            // rest of the freshly parsed data instead of the cloud summary.
+            val progress = SaveParser.parseGameProgress(zipBytes)
 
             songDatabase.ensureLoaded()
             val missingSongs = charts.keys.filter { songDatabase.find(it) == null }
@@ -169,7 +176,9 @@ class PhigrosClient(context: Context) {
                 avatar = summary.avatar.orEmpty(),
                 rankingScore = summary.rankingScore.takeIf { it > 0.0 } ?: computedRks,
                 computedRks = computedRks,
-                challengeModeRank = summary.challengeModeRank,
+                challengeModeRank = progress.challengeModeRank
+                    .takeIf { it > 0 }
+                    ?: summary.challengeModeRank,
                 updatedAt = formatTime(saveTimestamp(save)),
                 best = best,
                 b30Slots = b30Slots,
@@ -181,7 +190,7 @@ class PhigrosClient(context: Context) {
                 phiCount = records.count { it.isPhi },
                 fullComboCount = records.count { it.fullCombo },
                 statsByDifficulty = statsByDifficulty,
-                money = SaveParser.parseMoney(zipBytes),
+                money = progress.money,
                 analysis = analysis,
                 recommendations = recommendations,
                 rksHistory = history,
@@ -275,12 +284,17 @@ class PhigrosClient(context: Context) {
 
     private fun formatTime(raw: String): String {
         if (raw.isBlank()) return "未知时间"
-        return runCatching {
-            val instant = Instant.parse(raw)
-            DateTimeFormatter.ofPattern("yyyy/MM/dd HH:mm")
-                .withZone(ZoneId.systemDefault())
-                .format(instant)
-        }.getOrElse { raw.replace('T', ' ').take(16) }
+        val zoned = DateTimeFormatter.ofPattern(SAVE_TIME_PATTERN, Locale.US)
+            .withZone(ZoneId.systemDefault())
+        val instant = runCatching { Instant.parse(raw) }.getOrNull()
+        if (instant != null) return zoned.format(instant)
+        // LeanCloud might omit the timezone designator; still render the same
+        // unambiguous 24-hour clock instead of falling back to the raw string.
+        val offset = runCatching { OffsetDateTime.parse(raw) }.getOrNull()
+        if (offset != null) return zoned.format(offset.toInstant())
+        val local = runCatching { LocalDateTime.parse(raw) }.getOrNull()
+        if (local != null) return zoned.format(local.atZone(ZoneId.systemDefault()))
+        return raw
     }
 
     private data class Credentials(
@@ -290,6 +304,8 @@ class PhigrosClient(context: Context) {
     )
 
     private companion object {
+        const val SAVE_TIME_PATTERN = "yyyy/MM/dd HH:mm"
+
         val CN = Credentials(
             baseUrl = "https://rak3ffdi.cloud.tds1.tapapis.cn/1.1",
             appId = "rAK3FfdieFob2Nn8Am",
