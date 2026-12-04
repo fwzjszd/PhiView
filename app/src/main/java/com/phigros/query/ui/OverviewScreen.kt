@@ -99,7 +99,7 @@ fun OverviewScreen(
         modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
         topBar = {
             TopAppBar(
-                title = if (exporting) "正在生成长图…" else "概览",
+                title = if (exporting) "正在生成图片…" else "概览",
                 color = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
                 scrollBehavior = scrollBehavior,
                 actions = {
@@ -145,9 +145,13 @@ fun OverviewScreen(
                 }
                 if (!exporting) {
                     item {
-                        LongImageButton(
-                            exporting = exporting,
-                            onClick = {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            LongImageButton(
+                                exporting = exporting,
+                                onClick = {
                                 val bounds = listBounds
                                 val window = context.findActivity()?.window
                                 if (bounds == null || window == null) {
@@ -183,10 +187,39 @@ fun OverviewScreen(
                                     }
                                 }
                             },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp),
-                        )
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                            )
+                            SharePosterButton(
+                                exporting = exporting,
+                                onClick = {
+                                    scope.launch {
+                                        exporting = true
+                                        try {
+                                            val bitmap = withContext(Dispatchers.Default) {
+                                                renderSharePoster(context, result)
+                                            }
+                                            val file = withContext(Dispatchers.IO) {
+                                                saveSharePoster(context, bitmap, result.playerName)
+                                            }
+                                            bitmap.recycle()
+                                            shareSharePoster(context, file)
+                                        } catch (t: Throwable) {
+                                            showToast(
+                                                context,
+                                                "生成分享图失败：${t.message ?: "未知错误"}",
+                                            )
+                                        } finally {
+                                            exporting = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp),
+                            )
+                        }
                     }
                 }
             }
