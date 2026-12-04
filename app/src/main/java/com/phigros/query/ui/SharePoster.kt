@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.phigros.query.BuildConfig
+import com.phigros.query.R
 import com.phigros.query.data.CoverRepository
 import com.phigros.query.data.DimensionScore
 import com.phigros.query.data.QueryResult
@@ -91,28 +92,24 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
     val cardH = 152f
     val slots = result.b30Slots.ifEmpty { result.best }
     val phiCount = result.phiSlotCount.coerceIn(0, slots.size)
-    val extras = result.b30Extra
-    val rows = if (slots.isEmpty()) 0 else (slots.size + 2) / 3
+    val records = slots + result.b30Extra
+    val rows = if (records.isEmpty()) 0 else (records.size + 2) / 3
 
     val headerH = 300f
     val bandH = 56f
     val gridTop = headerH
     val gridH = rows * cardH + max(0, rows - 1) * gap
-    val overflowBandTop = gridTop + gridH + 12f
-    var cursor = gridTop + gridH
-    if (extras.isNotEmpty()) {
-        cursor = overflowBandTop + bandH + 14f + cardH
-    }
-    val analysisBandTop = cursor + 28f
+    val analysisBandTop = gridTop + gridH + 28f
     val analysisTop = analysisBandTop + bandH + 14f
     val panelH = 430f
     val footerTop = analysisTop + panelH + 38f
     val height = (footerTop + 176f).roundToInt()
 
     val covers = withTimeoutOrNull(30_000) {
-        loadCovers(context, slots + extras)
+        loadCovers(context, records)
     } ?: emptyMap()
     val avatar = loadAvatar(context, result.avatar)
+    val rankArt = loadRankArt(context)
 
     val bitmap = Bitmap.createBitmap(POSTER_WIDTH, height, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -120,17 +117,17 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
     drawHeader(canvas, result, avatar, margin)
     drawScoreGrid(
         canvas = canvas,
-        result = result,
-        slots = slots,
+        records = records,
         phiCount = phiCount,
         covers = covers,
+        rankArt = rankArt,
         margin = margin,
         gap = gap,
         cardW = cardW,
         cardH = cardH,
         gridTop = gridTop,
     )
-    if (slots.isEmpty()) {
+    if (records.isEmpty()) {
         drawText(
             canvas,
             "暂无可展示的 Best 30 成绩",
@@ -139,23 +136,6 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
             textPaint(26f, TEXT_MUTED),
             Paint.Align.CENTER,
         )
-    }
-    if (extras.isNotEmpty()) {
-        drawSectionBand(canvas, overflowBandTop + bandH / 2f, "OVER FLOW")
-        extras.forEachIndexed { index, record ->
-            val x = margin + (index % 3) * (cardW + gap)
-            drawScoreCard(
-                canvas = canvas,
-                record = record,
-                x = x,
-                y = overflowBandTop + bandH + 14f,
-                w = cardW,
-                h = cardH,
-                label = "B${28 + index}",
-                labelColor = TEXT_PRIMARY,
-                cover = covers[record.songId],
-            )
-        }
     }
     drawSectionBand(canvas, analysisBandTop + bandH / 2f, "B30 数据分析")
     drawAnalysisPanels(canvas, result, analysisTop, panelH)
@@ -258,8 +238,8 @@ private fun drawHeader(canvas: Canvas, result: QueryResult, avatar: Bitmap?, mar
         Paint.Align.CENTER,
     )
 
-    // Player avatar (parallelogram, same motif as the overview card).
-    val avatarRect = RectF(48f, 72f, 216f, 198f)
+    // Player avatar (2.5:1 parallelogram, same motif as the overview card).
+    val avatarRect = RectF(48f, 78f, 308f, 182f)
     drawAvatar(canvas, avatar, result.playerName, avatarRect)
 
     if (result.challengeModeRank > 0) {
@@ -377,17 +357,17 @@ private fun drawStatsTable(canvas: Canvas, result: QueryResult, margin: Float) {
 
 private fun drawScoreGrid(
     canvas: Canvas,
-    result: QueryResult,
-    slots: List<ScoreRecord>,
+    records: List<ScoreRecord>,
     phiCount: Int,
     covers: Map<String, Bitmap?>,
+    rankArt: Map<Int, Bitmap>,
     margin: Float,
     gap: Float,
     cardW: Float,
     cardH: Float,
     gridTop: Float,
 ) {
-    slots.forEachIndexed { index, record ->
+    records.forEachIndexed { index, record ->
         val column = index % 3
         val row = index / 3
         val isPhiSlot = index < phiCount
@@ -401,6 +381,7 @@ private fun drawScoreGrid(
             label = if (isPhiSlot) "P${index + 1}" else "B${index - phiCount + 1}",
             labelColor = if (isPhiSlot) GOLD else TEXT_PRIMARY,
             cover = covers[record.songId],
+            rankArt = rankArt,
         )
     }
 }
@@ -415,6 +396,7 @@ private fun drawScoreCard(
     label: String,
     labelColor: Int,
     cover: Bitmap?,
+    rankArt: Map<Int, Bitmap>,
 ) {
     val rect = RectF(x, y, x + w, y + h)
     val clip = Path().apply { addRoundRect(rect, 8f, 8f, Path.Direction.CW) }
@@ -446,7 +428,7 @@ private fun drawScoreCard(
     canvas.drawRect(rect, bottomScrim)
     canvas.restore()
 
-    // Slot label + accuracy.
+    // Slot label + accuracy (top-left).
     drawText(canvas, label, x + 13f, y + 28f, textPaint(20f, labelColor, bold = true))
     drawText(
         canvas,
@@ -456,18 +438,9 @@ private fun drawScoreCard(
         textPaint(13f, TEXT_MUTED),
     )
 
-    // Song name and score.
-    val songPaint = textPaint(24f, TEXT_PRIMARY, bold = true)
-    drawText(canvas, ellipsize(record.songName, songPaint, w - 104f), x + 13f, y + 82f, songPaint)
-    drawText(canvas, record.score.toString(), x + 13f, y + 120f, textPaint(31f, TEXT_PRIMARY, bold = true))
-
-    // Big grade glyph on the right, matching the reference cards.
-    val (glyph, glyphColor) = gradeGlyph(record)
-    val glyphPaint = textPaint(54f, glyphColor, bold = true)
-    drawText(canvas, glyph, x + w - 16f, y + 88f, glyphPaint, Paint.Align.RIGHT)
-
-    // Difficulty badge.
-    val badge = RectF(x + 12f, y + h - 38f, x + 12f + 52f, y + h - 14f)
+    // Difficulty badge moved to the top-right so it never covers the score.
+    val badgeW = 44f
+    val badge = RectF(x + w - 14f - badgeW, y + 10f, x + w - 14f, y + 34f)
     canvas.drawRoundRect(
         badge,
         5f,
@@ -485,10 +458,39 @@ private fun drawScoreCard(
     drawText(
         canvas,
         formatDifficulty(record.difficulty),
-        badge.right + 7f,
-        y + h - 17f,
-        textPaint(17f, TEXT_PRIMARY, bold = true),
+        badge.left - 6f,
+        y + 29f,
+        textPaint(16f, TEXT_PRIMARY, bold = true),
+        Paint.Align.RIGHT,
     )
+
+    // Song name and score.
+    val songPaint = textPaint(24f, TEXT_PRIMARY, bold = true)
+    drawText(canvas, ellipsize(record.songName, songPaint, w - 104f), x + 13f, y + 82f, songPaint)
+    drawText(canvas, record.score.toString(), x + 13f, y + 120f, textPaint(31f, TEXT_PRIMARY, bold = true))
+
+    // Official Phigros rank artwork (Phigros 2.0.0+ assets bundled in drawable-nodpi).
+    val art = rankArt[rankRes(record)]
+    if (art != null) {
+        val targetH = 54f
+        val targetW = targetH * art.width / art.height
+        canvas.drawBitmap(
+            art,
+            null,
+            RectF(x + w - 14f - targetW, y + 60f, x + w - 14f, y + 60f + targetH),
+            null,
+        )
+    } else {
+        val (glyph, glyphColor) = gradeGlyph(record)
+        drawText(
+            canvas,
+            glyph,
+            x + w - 16f,
+            y + 112f,
+            textPaint(50f, glyphColor, bold = true),
+            Paint.Align.RIGHT,
+        )
+    }
 
     drawText(
         canvas,
@@ -945,6 +947,34 @@ private fun drawAvatar(canvas: Canvas, avatar: Bitmap?, playerName: String, rect
         strokeWidth = 2.5f
     }
     canvas.drawPath(path, border)
+}
+
+/** Loads the official Phigros 2.0.0+ rank badges once per poster. */
+private fun loadRankArt(context: Context): Map<Int, Bitmap> {
+    val ids = listOf(
+        R.drawable.rank_phi,
+        R.drawable.rank_v_fc,
+        R.drawable.rank_v,
+        R.drawable.rank_s,
+        R.drawable.rank_a,
+        R.drawable.rank_b,
+        R.drawable.rank_c,
+        R.drawable.rank_f,
+    )
+    return ids.mapNotNull { id ->
+        BitmapFactory.decodeResource(context.resources, id)?.let { id to it }
+    }.toMap()
+}
+
+private fun rankRes(record: ScoreRecord): Int = when {
+    record.score >= 1_000_000 -> R.drawable.rank_phi
+    record.fullCombo -> R.drawable.rank_v_fc
+    record.score >= 960_000 -> R.drawable.rank_v
+    record.score >= 920_000 -> R.drawable.rank_s
+    record.score >= 880_000 -> R.drawable.rank_a
+    record.score >= 840_000 -> R.drawable.rank_b
+    record.score >= 800_000 -> R.drawable.rank_c
+    else -> R.drawable.rank_f
 }
 
 private fun gradeGlyph(record: ScoreRecord): Pair<String, Int> = when {
