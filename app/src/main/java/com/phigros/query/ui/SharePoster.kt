@@ -249,27 +249,23 @@ private fun drawHeader(
     val avatarRect = RectF(48f, 78f, 308f, 182f)
     drawAvatar(canvas, avatar, result.playerName, avatarRect)
 
+    drawText(canvas, "RKS", 50f, 232f, textPaint(18f, TEXT_MUTED))
+    val rksText = formatRks4(result.rankingScore)
+    val rksPaint = textPaint(40f, ACCENT_BLUE, bold = true)
+    drawText(canvas, rksText, 50f, 282f, rksPaint)
     if (result.challengeModeRank > 0) {
         // Same challenge-mode badge as the in-app overview (colour tier slashes
-        // plus the last two digits), instead of the raw three-digit code.
+        // plus the last two digits), placed right of the RKS value.
+        val slashHeight = 30f
         drawChallengeBadge(
             context = context,
             canvas = canvas,
             code = result.challengeModeRank,
-            right = avatarRect.right + 24f,
-            top = 54f,
-            slashHeight = 34f,
+            right = 50f + rksPaint.measureText(rksText) + 18f + slashHeight * 3f,
+            top = 252f,
+            slashHeight = slashHeight,
         )
     }
-
-    drawText(canvas, "RKS", 50f, 232f, textPaint(18f, TEXT_MUTED))
-    drawText(
-        canvas,
-        formatRks4(result.rankingScore),
-        50f,
-        282f,
-        textPaint(40f, ACCENT_BLUE, bold = true),
-    )
 
     // Player name and save summary, centered between avatar and stats table.
     val namePaint = textPaint(48f, TEXT_PRIMARY, bold = true)
