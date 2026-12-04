@@ -705,7 +705,7 @@ fun AboutScreen(
                 ) {
                     Column(Modifier.padding(16.dp)) {
                         Text(
-                            "制作团队",
+                            "作者",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MiuixTheme.colorScheme.onSurface,
@@ -714,7 +714,7 @@ fun AboutScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Image(
                                 painter = painterResource(R.drawable.author_avatar),
-                                contentDescription = "制作团队头像",
+                                contentDescription = "作者头像",
                                 modifier = Modifier
                                     .size(46.dp)
                                     .clip(CircleShape),

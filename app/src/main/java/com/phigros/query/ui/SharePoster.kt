@@ -87,6 +87,7 @@ private const val DIFF_AT = 0xFFA869FF.toInt()
  * overview page, so the poster stays consistent with the in-app UI.
  */
 internal suspend fun renderSharePoster(context: Context, result: QueryResult): Bitmap {
+    posterTypeface = ResourcesCompat.getFont(context, R.font.saira_regular)
     val margin = 28f
     val gap = 14f
     val cardW = (POSTER_WIDTH - margin * 2 - gap * 2) / 3f
@@ -104,7 +105,7 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
     val analysisTop = analysisBandTop + bandH + 14f
     val panelH = 430f
     val footerTop = analysisTop + panelH + 38f
-    val height = (footerTop + 176f).roundToInt()
+    val height = (footerTop + 200f).roundToInt()
 
     val covers = withTimeoutOrNull(30_000) {
         loadCovers(context, records)
@@ -249,23 +250,25 @@ private fun drawHeader(
     val avatarRect = RectF(48f, 78f, 308f, 182f)
     drawAvatar(canvas, avatar, result.playerName, avatarRect)
 
-    drawText(canvas, "RKS", 50f, 232f, textPaint(18f, TEXT_MUTED))
-    val rksText = formatRks4(result.rankingScore)
-    val rksPaint = textPaint(40f, ACCENT_BLUE, bold = true)
-    drawText(canvas, rksText, 50f, 282f, rksPaint)
     if (result.challengeModeRank > 0) {
         // Same challenge-mode badge as the in-app overview (colour tier slashes
-        // plus the last two digits), placed right of the RKS value.
+        // plus the last two digits), sitting between the avatar and the RKS value.
         val slashHeight = 30f
         drawChallengeBadge(
             context = context,
             canvas = canvas,
             code = result.challengeModeRank,
-            right = 50f + rksPaint.measureText(rksText) + 18f + slashHeight * 3f,
-            top = 252f,
+            right = 50f + slashHeight * 3f,
+            top = 196f,
             slashHeight = slashHeight,
         )
+        drawText(canvas, "RKS", 50f + slashHeight * 3f + 16f, 232f, textPaint(18f, TEXT_MUTED))
+    } else {
+        drawText(canvas, "RKS", 50f, 232f, textPaint(18f, TEXT_MUTED))
     }
+    val rksText = formatRks4(result.rankingScore)
+    val rksPaint = textPaint(40f, ACCENT_BLUE, bold = true)
+    drawText(canvas, rksText, 50f, 282f, rksPaint)
 
     // Player name and save summary, centered between avatar and stats table.
     val namePaint = textPaint(48f, TEXT_PRIMARY, bold = true)
@@ -1013,7 +1016,7 @@ private fun drawFooter(context: Context, canvas: Canvas, result: QueryResult, to
     )
     drawText(
         canvas,
-        "* 本工具并非 Phigros 官方项目，与成都鸽游不存在授权、合作或运营关系。",
+        "* 非官方第三方工具，与 Phigros 开发团队 Pigeon Games",
         POSTER_WIDTH / 2f,
         top + 118f,
         textPaint(15f, TEXT_MUTED),
@@ -1021,9 +1024,17 @@ private fun drawFooter(context: Context, canvas: Canvas, result: QueryResult, to
     )
     drawText(
         canvas,
+        "（南京鸽游网络有限公司）无隶属、授权或合作关系。",
+        POSTER_WIDTH / 2f,
+        top + 142f,
+        textPaint(15f, TEXT_MUTED),
+        Paint.Align.CENTER,
+    )
+    drawText(
+        canvas,
         "生成于 ${result.updatedAt}",
         POSTER_WIDTH / 2f,
-        top + 148f,
+        top + 170f,
         textPaint(14f, 0xFF5C6675.toInt()),
         Paint.Align.CENTER,
     )
@@ -1031,15 +1042,14 @@ private fun drawFooter(context: Context, canvas: Canvas, result: QueryResult, to
 
 // ------------------------------------------------------------------ helpers
 
+private var posterTypeface: Typeface? = null
+
 private fun textPaint(size: Float, color: Int, bold: Boolean = false): Paint =
     Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textSize = size
         this.color = color
-        typeface = if (bold) {
-            Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-        } else {
-            Typeface.DEFAULT
-        }
+        typeface = posterTypeface ?: Typeface.DEFAULT
+        isFakeBoldText = bold
     }
 
 private fun drawText(
@@ -1051,6 +1061,10 @@ private fun drawText(
     align: Paint.Align = Paint.Align.LEFT,
 ) {
     paint.textAlign = align
+    // Saira has no CJK glyphs; fall back to the system font for non-ASCII text.
+    if (posterTypeface != null && text.any { it.code > 0x7F }) {
+        paint.typeface = if (paint.isFakeBoldText) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+    }
     canvas.drawText(text, x, y, paint)
 }
 
