@@ -10,7 +10,7 @@
         android:label="@string/app_name"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
-        android:theme="@style/Theme.PhigrosQuery">
+        android:theme="@style/Theme.PhiView">
 
         <activity
             android:name=".MainActivity"

@@ -51,11 +51,11 @@ import kotlin.math.sin
 
 private val SplashBackground = Color(0xFF0B0F14)
 private val SplashCyan = Color(0xFF6FE8FF)
-private val SplashWord = "Phi-Query"
+private val SplashWord = "PhiView"
 private val LogoFont = FontFamily(Font(R.font.saira_regular))
 
 /**
- * Cold-start splash: a dark mask with a glowing "Phi-Query" wordmark on top.
+ * Cold-start splash: a dark mask with a glowing "PhiView" wordmark on top.
  * When it finishes, the mask tears open from the centre and reveals the UI below.
  */
 @Composable

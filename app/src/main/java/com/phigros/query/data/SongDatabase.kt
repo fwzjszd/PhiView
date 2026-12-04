@@ -124,7 +124,7 @@ class SongDatabase(private val context: Context) {
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5_000
                     readTimeout = 8_000
-                    setRequestProperty("User-Agent", "PhigrosQuery/1.1")
+                    setRequestProperty("User-Agent", "PhiView/1.1")
                 }
                 connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
                     return reader.readText()

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PhigrosQuery"
+rootProject.name = "PhiView"
 include(":app")

@@ -100,7 +100,7 @@ object CoverRepository {
         connection.connectTimeout = 5_000
         connection.readTimeout = 12_000
         connection.instanceFollowRedirects = true
-        connection.setRequestProperty("User-Agent", "PhigrosQuery/1.1")
+        connection.setRequestProperty("User-Agent", "PhiView/1.1")
         try {
             when (connection.responseCode) {
                 in 200..299 -> Fetch.Success(connection.inputStream.use { it.readBytes() })

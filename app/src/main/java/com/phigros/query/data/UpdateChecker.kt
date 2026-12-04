@@ -199,7 +199,7 @@ object UpdateChecker {
             connectTimeout = 15_000
             readTimeout = 30_000
             instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "PhigrosQuery-Android")
+            setRequestProperty("User-Agent", "PhiView-Android")
         }
 
     private fun signatureFlags(): Int =

@@ -209,14 +209,14 @@ private suspend fun captureWindow(
 internal fun saveLongImage(context: Context, bitmap: Bitmap, playerName: String): String {
     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
     val safeName = playerName.replace(Regex("[^\\p{L}\\p{N}_-]"), "_").ifBlank { "player" }
-    val fileName = "PhigrosQuery_${safeName}_$stamp.png"
+    val fileName = "PhiView_${safeName}_$stamp.png"
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val resolver = context.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/PhigrosQuery")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/PhiView")
             put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
@@ -227,10 +227,10 @@ internal fun saveLongImage(context: Context, bitmap: Bitmap, playerName: String)
         values.clear()
         values.put(MediaStore.Images.Media.IS_PENDING, 0)
         resolver.update(uri, values, null, null)
-        return "相册/Pictures/PhigrosQuery/$fileName"
+        return "相册/Pictures/PhiView/$fileName"
     }
 
-    val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "PhigrosQuery")
+    val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "PhiView")
     dir.mkdirs()
     val file = File(dir, fileName)
     FileOutputStream(file).use { out ->

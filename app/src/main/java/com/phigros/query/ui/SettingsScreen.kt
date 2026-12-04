@@ -613,13 +613,13 @@ fun AboutScreen(
                 ) {
                     Image(
                         painter = painterResource(R.drawable.about_logo),
-                        contentDescription = "Phigros 查分",
+                        contentDescription = "PhiView",
                         modifier = Modifier.size(96.dp),
                         contentScale = ContentScale.Fit,
                     )
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Phigros 查分",
+                        "PhiView",
                         fontSize = 24.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MiuixTheme.colorScheme.onSurface,

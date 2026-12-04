@@ -1,4 +1,4 @@
-# Phigros 查分（PhigrosQuery）
+# PhiView
 
 一款第三方 Android 应用，通过 TapTap 云存档读取 Phigros 成绩，并在本地完成 RKS 计算、Best 30 展示、成长曲线与谱面标签分析。
 
@@ -8,7 +8,7 @@
 
 ## 项目简介
 
-`PhigrosQuery` 使用 Kotlin + Jetpack Compose 开发，界面基于 Miuix，并可选启用「液态玻璃」视觉风格。应用不保存 TapTap 账号密码，只使用扫码登录后获得的 `Session Token`（或手动填入的 Token）直接访问 TapTap / LeanCloud 云存档。
+`PhiView` 使用 Kotlin + Jetpack Compose 开发，界面基于 Miuix，并可选启用「液态玻璃」视觉风格。应用不保存 TapTap 账号密码，只使用扫码登录后获得的 `Session Token`（或手动填入的 Token）直接访问 TapTap / LeanCloud 云存档。
 
 主要能力：
 
@@ -258,9 +258,9 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 版本信息
 
-- 当前版本：`1.1.9`（versionCode 48）
+- 当前版本：`1.1.10`（versionCode 54）
 - 包名：`com.phigros.query`
-- 项目名：`PhigrosQuery`
+- 项目名：`PhiView`
 
 ## 免责声明
 

@@ -149,7 +149,7 @@ internal fun saveSharePoster(context: Context, bitmap: Bitmap, playerName: Strin
     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
     val safeName = playerName.replace(Regex("[^\\p{L}\\p{N}_-]"), "_").ifBlank { "player" }
     val dir = File(context.cacheDir, "share").apply { mkdirs() }
-    val file = File(dir, "PhigrosQuery_B30_${safeName}_$stamp.png")
+    val file = File(dir, "PhiView_B30_${safeName}_$stamp.png")
     FileOutputStream(file).use { out ->
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
     }
@@ -983,7 +983,7 @@ private fun drawSlash(canvas: Canvas, centerX: Float, centerY: Float, paint: Pai
 }
 
 private fun drawFooter(context: Context, canvas: Canvas, result: QueryResult, top: Float) {
-    // Same Saira wordmark + cyan glow as the cold-start splash ("Phi-Query").
+    // Same Saira wordmark + cyan glow as the cold-start splash ("PhiView").
     val logoFont = ResourcesCompat.getFont(context, R.font.saira_regular)
     val logoPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = logoFont
@@ -995,13 +995,13 @@ private fun drawFooter(context: Context, canvas: Canvas, result: QueryResult, to
     val baseline = top + 48f
     logoPaint.color = withAlpha(0xFF6FE8FF.toInt(), 0.32f)
     logoPaint.setShadowLayer(34f, 0f, 0f, 0xFF6FE8FF.toInt())
-    canvas.drawText("Phi-Query", centerX, baseline, logoPaint)
+    canvas.drawText("PhiView", centerX, baseline, logoPaint)
     logoPaint.color = withAlpha(0xFF6FE8FF.toInt(), 0.55f)
     logoPaint.setShadowLayer(18f, 0f, 0f, 0xFF6FE8FF.toInt())
-    canvas.drawText("Phi-Query", centerX, baseline, logoPaint)
+    canvas.drawText("PhiView", centerX, baseline, logoPaint)
     logoPaint.color = TEXT_PRIMARY
     logoPaint.setShadowLayer(10f, 0f, 0f, 0xFF6FE8FF.toInt())
-    canvas.drawText("Phi-Query", centerX, baseline, logoPaint)
+    canvas.drawText("PhiView", centerX, baseline, logoPaint)
 
     drawText(
         canvas,

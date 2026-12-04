@@ -196,7 +196,7 @@ class TapTapLoginClient {
     }
 
     private fun postMultipart(url: String, fields: List<Pair<String, String>>): String {
-        val boundary = "----PhigrosQuery${UUID.randomUUID().toString().replace("-", "")}"
+        val boundary = "----PhiView${UUID.randomUUID().toString().replace("-", "")}"
         val buffer = ByteArrayOutputStream()
         fields.forEach { (name, value) ->
             buffer.write("--$boundary\r\n".toByteArray(Charsets.UTF_8))
