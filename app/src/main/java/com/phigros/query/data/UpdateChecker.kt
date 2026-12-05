@@ -45,7 +45,7 @@ sealed interface UpdateState {
 object UpdateChecker {
 
     private const val API_URL =
-        "https://api.github.com/repos/fwzjszd/PhigrosQuery/releases/latest"
+        "https://api.github.com/repos/fwzjszd/PhiView/releases/latest"
 
     suspend fun fetchLatest(): UpdateInfo = withContext(Dispatchers.IO) {
         val connection = openConnection(API_URL).apply {
