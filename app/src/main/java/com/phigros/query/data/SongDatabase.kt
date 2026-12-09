@@ -67,6 +67,13 @@ class SongDatabase(private val context: Context) {
         return songs[base] ?: songs[rawKey] ?: songs[base.substringBefore(':')]
     }
 
+    /** Every song bundled with the app (or merged from the remote table). */
+    @Synchronized
+    fun allSongs(): List<SongInfo> {
+        ensureLoaded()
+        return songs.values.toList()
+    }
+
     /**
      * Downloads the phi-plugin info table when [keys] contain songs that are not
      * present locally. Returns true when at least one new row was merged.

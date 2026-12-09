@@ -63,20 +63,37 @@ import com.kyant.backdrop.Backdrop
 import com.phigros.query.AppViewModel
 import com.phigros.query.data.CoverRepository
 import com.phigros.query.data.ScoreRecord
+import com.phigros.query.data.SongDatabase
+import com.phigros.query.data.SongInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val SearchRanks = listOf("EZ", "HD", "IN", "AT")
+internal val SearchRanks = listOf("EZ", "HD", "IN", "AT")
 private val SearchPhiGold = Color(0xFFE8B54D)
+
+/** One song + difficulty row, played or not. */
+internal data class SongEntry(
+    val song: SongInfo,
+    val rank: String,
+    val constant: Double,
+    val record: ScoreRecord?,
+)
+
+internal fun rankIndexOf(rank: String): Int =
+    SearchRanks.indexOf(rank).let { if (it < 0) SearchRanks.size else it }
 
 /**
  * Standalone song search page. The search pill starts at the position of the
  * circular button in the overview title bar (56dp) and expands leftwards while
  * the page slides in and the bottom dock slides away.
+ *
+ * Every bundled song and difficulty is searchable; unplayed charts show "--".
  */
 @Composable
 fun SearchScreen(
@@ -86,6 +103,7 @@ fun SearchScreen(
     backdrop: Backdrop,
     onBack: () -> Unit,
 ) {
+    val context = LocalContext.current
     val records = viewModel.result?.allRecords.orEmpty()
     val transparent = liquidGlass || hasBackground
     val surface = MiuixTheme.colorScheme.surface
@@ -94,35 +112,66 @@ fun SearchScreen(
 
     var query by remember { mutableStateOf("") }
     var rankFilter by remember { mutableStateOf<String?>(null) }
-    var fcOnly by remember { mutableStateOf(false) }
-    var phiOnly by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
+    var detailEntry by remember { mutableStateOf<SongEntry?>(null) }
     val focusRequester = remember { FocusRequester() }
 
+    val songs by produceState<List<SongInfo>>(initialValue = emptyList()) {
+        value = withContext(Dispatchers.IO) {
+            val database = SongDatabase(context.applicationContext)
+            database.ensureLoaded()
+            database.allSongs()
+        }
+    }
+    val recordMap = remember(records) {
+        records.associateBy { "${it.songId.removeSuffix(".0")}|${it.rank}" }
+    }
+
     LaunchedEffect(Unit) { expanded = true }
-    LaunchedEffect(records.isNotEmpty()) {
-        if (records.isNotEmpty()) {
+    LaunchedEffect(songs.isNotEmpty()) {
+        if (songs.isNotEmpty()) {
             delay(340)
             focusRequester.requestFocus()
         }
     }
 
-    val filtered = remember(records, query, rankFilter, fcOnly, phiOnly) {
-        records.asSequence()
+    val filtered = remember(songs, recordMap, query, rankFilter) {
+        songs.asSequence()
+            .flatMap { song ->
+                song.difficulties.entries.asSequence().map { (rank, constant) ->
+                    SongEntry(
+                        song = song,
+                        rank = rank,
+                        constant = constant,
+                        record = recordMap["${song.id}|$rank"],
+                    )
+                }
+            }
             .filter { rankFilter == null || it.rank == rankFilter }
-            .filter { !fcOnly || it.fullCombo }
-            .filter { !phiOnly || it.isPhi }
             .filter {
                 query.isBlank() ||
-                    it.songName.contains(query, ignoreCase = true) ||
-                    it.composer.contains(query, ignoreCase = true) ||
-                    it.songId.contains(query, ignoreCase = true)
+                    it.song.name.contains(query, ignoreCase = true) ||
+                    it.song.composer.contains(query, ignoreCase = true) ||
+                    it.song.id.contains(query, ignoreCase = true)
             }
             .sortedWith(
-                compareByDescending<ScoreRecord> { it.effectiveRks }
-                    .thenByDescending { it.score },
+                compareByDescending<SongEntry> { it.record?.effectiveRks ?: -1.0 }
+                    .thenBy { it.song.name.lowercase(Locale.ROOT) }
+                    .thenBy { rankIndexOf(it.rank) },
             )
             .toList()
+    }
+
+    val selected = detailEntry
+    if (selected != null) {
+        SongDetailScreen(
+            song = selected.song,
+            records = records,
+            highlightRank = selected.rank,
+            transparent = transparent,
+            onBack = { detailEntry = null },
+        )
+        return
     }
 
     Box(
@@ -168,19 +217,12 @@ fun SearchScreen(
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val allSelected = rankFilter == null && !fcOnly && !phiOnly
-                SearchFilterChip("全部", allSelected) {
-                    rankFilter = null
-                    fcOnly = false
-                    phiOnly = false
-                }
+                SearchFilterChip("全部", rankFilter == null) { rankFilter = null }
                 SearchRanks.forEach { rank ->
                     SearchFilterChip(rank, rankFilter == rank) {
                         rankFilter = if (rankFilter == rank) null else rank
                     }
                 }
-                SearchFilterChip("FC", fcOnly) { fcOnly = !fcOnly }
-                SearchFilterChip("PHI", phiOnly) { phiOnly = !phiOnly }
             }
 
             Row(
@@ -190,26 +232,26 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "共 ${filtered.size} 首",
+                    text = "共 ${filtered.size} 条谱面",
                     fontSize = 12.sp,
                     color = secondary,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "按 RKS 排序",
+                    text = "已游玩优先",
                     fontSize = 11.sp,
                     color = secondary.copy(alpha = 0.8f),
                 )
             }
 
             when {
-                records.isEmpty() -> SearchEmptyState(
-                    title = "还没有可搜索的成绩",
-                    subtitle = "先在首页完成一次查分，再来搜索打过的曲目。",
+                songs.isEmpty() -> SearchEmptyState(
+                    title = "正在载入曲目…",
+                    subtitle = "首次打开需要加载本地曲目表。",
                 )
                 filtered.isEmpty() -> SearchEmptyState(
                     title = "没有找到匹配的曲目",
-                    subtitle = "换个关键词或筛选条件试试。",
+                    subtitle = "换个关键词或难度筛选试试。",
                 )
                 else -> LazyColumn(
                     modifier = Modifier
@@ -218,8 +260,8 @@ fun SearchScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(filtered, key = { "${it.songId}-${it.rank}" }) { record ->
-                        SearchResultRow(record)
+                    items(filtered, key = { "${it.song.id}-${it.rank}" }) { entry ->
+                        SearchResultRow(entry) { detailEntry = entry }
                     }
                 }
             }
@@ -346,20 +388,23 @@ private fun SearchFilterChip(label: String, selected: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun SearchResultRow(record: ScoreRecord) {
+private fun SearchResultRow(entry: SongEntry, onClick: () -> Unit) {
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val onSurface = MiuixTheme.colorScheme.onSurface
+    val record = entry.record
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 9.dp),
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchCover(record)
+        SearchCover(entry.song)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = record.songName,
+                text = entry.song.name,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = onSurface,
@@ -368,7 +413,7 @@ private fun SearchResultRow(record: ScoreRecord) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = record.composer.ifBlank { "未知曲师" },
+                text = entry.song.composer.ifBlank { "未知曲师" },
                 fontSize = 11.sp,
                 color = secondary,
                 maxLines = 1,
@@ -377,45 +422,47 @@ private fun SearchResultRow(record: ScoreRecord) {
             Spacer(Modifier.height(4.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 SearchBadge(
-                    text = "${record.rank} ${
-                        if (record.difficulty > 0) {
-                            String.format(Locale.US, "%.1f", record.difficulty)
+                    text = "${entry.rank} ${
+                        if (entry.constant > 0) {
+                            String.format(Locale.US, "%.1f", entry.constant)
                         } else {
                             "--"
                         }
                     }",
                     color = StateAccent,
                 )
-                if (record.isPhi) {
-                    Spacer(Modifier.width(6.dp))
-                    SearchBadge("PHI", SearchPhiGold)
-                } else if (record.fullCombo) {
-                    Spacer(Modifier.width(6.dp))
-                    SearchBadge("FC", StateSuccess)
+                if (record != null) {
+                    if (record.isPhi) {
+                        Spacer(Modifier.width(6.dp))
+                        SearchBadge("PHI", SearchPhiGold)
+                    } else if (record.fullCombo) {
+                        Spacer(Modifier.width(6.dp))
+                        SearchBadge("FC", StateSuccess)
+                    }
                 }
             }
         }
         Spacer(Modifier.width(12.dp))
         Column(horizontalAlignment = Alignment.End) {
             Text(
-                text = String.format(Locale.US, "%,d", record.score),
+                text = record?.let { String.format(Locale.US, "%,d", it.score) } ?: "--",
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = onSurface,
+                color = if (record != null) onSurface else secondary,
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = "RKS ${formatRks(record.effectiveRks)}",
+                text = record?.let { "RKS ${formatRks(it.effectiveRks)}" } ?: "未游玩",
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Medium,
-                color = StateAccent,
+                color = if (record != null) StateAccent else secondary,
             )
         }
     }
 }
 
 @Composable
-private fun SearchBadge(text: String, color: Color) {
+internal fun SearchBadge(text: String, color: Color) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(4.dp))
@@ -432,10 +479,10 @@ private fun SearchBadge(text: String, color: Color) {
 }
 
 @Composable
-private fun SearchCover(record: ScoreRecord) {
+private fun SearchCover(song: SongInfo) {
     val context = LocalContext.current
-    val cover by produceState<Bitmap?>(initialValue = null, record.songId) {
-        value = CoverRepository.load(context, record.songId)
+    val cover by produceState<Bitmap?>(initialValue = null, song.id) {
+        value = CoverRepository.load(context, song.id)
     }
     Box(
         modifier = Modifier
@@ -448,13 +495,13 @@ private fun SearchCover(record: ScoreRecord) {
         if (bitmap != null) {
             Image(
                 bitmap = bitmap.asImageBitmap(),
-                contentDescription = record.songName,
+                contentDescription = song.name,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop,
             )
         } else {
             Text(
-                text = record.songName.take(1).uppercase(),
+                text = song.name.take(1).uppercase(),
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
