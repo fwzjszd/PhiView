@@ -16,12 +16,18 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
@@ -101,6 +107,37 @@ fun LoginNoticeBar(
 }
 
 fun formatScore(score: Int): String = String.format(Locale.US, "%,d", score)
+
+/**
+ * Text that shrinks its font size instead of ellipsizing when the available
+ * space is too small (the official game shrinks long song titles the same way).
+ */
+@Composable
+fun AutoShrinkText(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color,
+    fontSize: TextUnit = 14.sp,
+    minFontSize: TextUnit = 10.sp,
+    fontWeight: FontWeight = FontWeight.Normal,
+    maxLines: Int = 2,
+) {
+    var current by remember(text, fontSize) { mutableStateOf(fontSize) }
+    Text(
+        text = text,
+        modifier = modifier,
+        fontSize = current,
+        fontWeight = fontWeight,
+        color = color,
+        maxLines = maxLines,
+        overflow = TextOverflow.Clip,
+        onTextLayout = { layout ->
+            if (layout.hasVisualOverflow && current.value > minFontSize.value) {
+                current = (current.value - 0.5f).coerceAtLeast(minFontSize.value).sp
+            }
+        },
+    )
+}
 
 fun formatAccuracy(accuracy: Double): String = String.format(Locale.US, "%.2f%%", accuracy)
 

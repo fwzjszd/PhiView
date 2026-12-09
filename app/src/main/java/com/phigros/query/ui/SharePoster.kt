@@ -1141,22 +1141,21 @@ private fun loadRankArt(context: Context): Map<Int, Bitmap> {
 
 private fun rankRes(record: ScoreRecord): Int = when {
     record.score >= 1_000_000 -> R.drawable.rank_phi
-    record.fullCombo -> R.drawable.rank_v_fc
-    record.score >= 960_000 -> R.drawable.rank_v
+    record.score >= 960_000 -> if (record.fullCombo) R.drawable.rank_v_fc else R.drawable.rank_v
     record.score >= 920_000 -> R.drawable.rank_s
     record.score >= 880_000 -> R.drawable.rank_a
-    record.score >= 840_000 -> R.drawable.rank_b
-    record.score >= 800_000 -> R.drawable.rank_c
+    record.score >= 820_000 -> R.drawable.rank_b
+    record.score >= 700_000 -> R.drawable.rank_c
     else -> R.drawable.rank_f
 }
 
 private fun gradeGlyph(record: ScoreRecord): Pair<String, Int> = when {
     record.score >= 1_000_000 -> "Φ" to GOLD
-    record.fullCombo -> "V" to ACCENT_CYAN
-    record.score >= 960_000 -> "S" to 0xFFEFD9A0.toInt()
-    record.score >= 920_000 -> "A" to 0xFFD9E0EA.toInt()
-    record.score >= 880_000 -> "B" to 0xFFB7C0CE.toInt()
-    record.score >= 840_000 -> "C" to 0xFF98A2B2.toInt()
+    record.score >= 960_000 -> "V" to ACCENT_CYAN
+    record.score >= 920_000 -> "S" to 0xFFEFD9A0.toInt()
+    record.score >= 880_000 -> "A" to 0xFFD9E0EA.toInt()
+    record.score >= 820_000 -> "B" to 0xFFB7C0CE.toInt()
+    record.score >= 700_000 -> "C" to 0xFF98A2B2.toInt()
     else -> "F" to 0xFF7C8798.toInt()
 }
 

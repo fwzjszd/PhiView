@@ -371,13 +371,14 @@ private fun SearchResultRow(song: SongInfo, onClick: () -> Unit) {
         SearchCover(song)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(
+            AutoShrinkText(
                 text = song.name,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
+                modifier = Modifier.fillMaxWidth(),
                 color = onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                fontSize = 14.sp,
+                minFontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
             )
             Spacer(Modifier.height(2.dp))
             Text(
@@ -412,6 +413,7 @@ internal fun difficultyBadgeColor(rank: String): Color = when (rank.uppercase(Lo
  */
 @Composable
 internal fun DifficultyBadge(rank: String, constant: Double?) {
+    val at = rank.equals("AT", ignoreCase = true)
     val color = difficultyBadgeColor(rank)
     val label = if (constant != null && constant > 0) {
         "$rank ${String.format(Locale.US, "%.1f", constant)}"
@@ -421,15 +423,19 @@ internal fun DifficultyBadge(rank: String, constant: Double?) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
-            .background(color.copy(alpha = 0.18f))
-            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+            .background(if (at) Color(0xFF6E737B) else color.copy(alpha = 0.18f))
+            .border(
+                1.dp,
+                if (at) Color.Transparent else color.copy(alpha = 0.35f),
+                RoundedCornerShape(7.dp),
+            )
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(
             text = label,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            color = color,
+            color = if (at) Color.White else color,
         )
     }
 }
@@ -442,8 +448,8 @@ private fun SearchCover(song: SongInfo) {
     }
     Box(
         modifier = Modifier
-            .size(46.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .size(64.dp)
+            .clip(RoundedCornerShape(12.dp))
             .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.18f)),
         contentAlignment = Alignment.Center,
     ) {
@@ -453,7 +459,7 @@ private fun SearchCover(song: SongInfo) {
                 bitmap = bitmap.asImageBitmap(),
                 contentDescription = song.name,
                 modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
             )
         } else {
             Text(

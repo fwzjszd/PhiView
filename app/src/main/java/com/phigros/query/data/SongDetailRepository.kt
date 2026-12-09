@@ -1,10 +1,8 @@
 package com.phigros.query.data
 
 import android.content.Context
+import com.phigros.query.R
 import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** Note counts of a single chart (物量). */
 data class NoteCounts(
@@ -27,9 +25,9 @@ data class SongMeta(
 )
 
 /**
- * Downloads the phi-plugin resource tables (info.csv / notesInfo.json /
- * infolist.json) that add charter, illustrator, BPM, duration and note counts
- * to [SongDatabase]. Everything is cached in `filesDir` for a week.
+ * Reads the chart detail tables bundled in `res/raw` (generated from the
+ * phi-plugin resource pack): charter, illustrator, BPM, duration and note
+ * counts for every song, so details work offline and cover the whole song list.
  */
 class SongDetailRepository private constructor(private val context: Context) {
 
@@ -41,12 +39,8 @@ class SongDetailRepository private constructor(private val context: Context) {
     @Synchronized
     fun ensureLoaded(): Boolean {
         if (loaded) return true
-        val csv = cached(CACHE_CSV, INFO_URLS)
-        val notes = cached(CACHE_NOTES, NOTES_URLS)
-        val list = cached(CACHE_LIST, LIST_URLS)
-        parseCsv(csv)
-        parseNotes(notes)
-        parseList(list)
+        runCatching { parseMeta(readRaw(R.raw.chart_meta)) }
+        runCatching { parseNotes(readRaw(R.raw.chart_notes)) }
         loaded = metas.isNotEmpty()
         return loaded
     }
@@ -56,44 +50,51 @@ class SongDetailRepository private constructor(private val context: Context) {
         return metas[songId]
     }
 
+    private fun readRaw(id: Int): String =
+        context.resources.openRawResource(id).bufferedReader(Charsets.UTF_8).use { it.readText() }
+
     private fun upsert(id: String, block: (SongMeta) -> SongMeta) {
         metas[id] = block(metas[id] ?: SongMeta())
     }
 
-    private fun parseCsv(text: String?) {
-        text?.lineSequence()?.drop(1)?.forEach { line ->
-            if (line.isBlank()) return@forEach
-            val cells = splitCsv(line)
-            if (cells.size < 8) return@forEach
-            val id = cells[0].trim()
-            if (id.isEmpty()) return@forEach
-            val charters = buildMap {
-                RANKS.forEachIndexed { index, rank ->
-                    cells[4 + index].trim().takeIf { it.isNotEmpty() }?.let { put(rank, it) }
+    private fun parseMeta(text: String) {
+        val root = JSONObject(text)
+        root.keys().forEach { id ->
+            val info = root.optJSONObject(id) ?: return@forEach
+            val charters = info.optJSONObject("charters")?.let { obj ->
+                buildMap {
+                    RANKS.forEach { rank ->
+                        val value = obj.optString(rank)
+                        if (value.isNotBlank()) put(rank, value)
+                    }
                 }
-            }
+            }.orEmpty()
             upsert(id) {
                 it.copy(
-                    illustrator = cells[3].trim(),
+                    bpm = info.optString("bpm"),
+                    length = info.optString("length"),
+                    chapter = info.optString("chapter"),
+                    illustrator = info.optString("illustrator"),
                     charters = charters,
                 )
             }
         }
     }
 
-    private fun parseNotes(text: String?) {
-        if (text.isNullOrBlank()) return
-        val root = runCatching { JSONObject(text) }.getOrNull() ?: return
-        root.keys().forEach song@{ id ->
-            val chart = root.optJSONObject(id) ?: return@song
+    private fun parseNotes(text: String) {
+        val root = JSONObject(text)
+        root.keys().forEach { id ->
+            val levels = root.optJSONObject(id) ?: return@forEach
             val notes = buildMap {
-                RANKS.forEach rank@{ rank ->
-                    val counts = chart.optJSONObject(rank) ?: return@rank
+                RANKS.forEach { rank ->
+                    // [tap, drag, hold, flick]
+                    val counts = levels.optJSONArray(rank) ?: return@forEach
+                    if (counts.length() < 4) return@forEach
                     val note = NoteCounts(
-                        tap = counts.optInt("tap"),
-                        drag = counts.optInt("drag"),
-                        hold = counts.optInt("hold"),
-                        flick = counts.optInt("flicke"),
+                        tap = counts.optInt(0),
+                        drag = counts.optInt(1),
+                        hold = counts.optInt(2),
+                        flick = counts.optInt(3),
                     )
                     if (note.total > 0) put(rank, note)
                 }
@@ -102,96 +103,8 @@ class SongDetailRepository private constructor(private val context: Context) {
         }
     }
 
-    private fun parseList(text: String?) {
-        if (text.isNullOrBlank()) return
-        val root = runCatching { JSONObject(text) }.getOrNull() ?: return
-        root.keys().forEach { id ->
-            val info = root.optJSONObject(id) ?: return@forEach
-            upsert(id) {
-                it.copy(
-                    bpm = info.optString("bpm"),
-                    length = info.optString("length"),
-                    chapter = info.optString("chapter"),
-                )
-            }
-        }
-    }
-
-    private fun cached(name: String, urls: List<String>): String? {
-        val file = File(context.filesDir, name)
-        val fresh = file.isFile &&
-            System.currentTimeMillis() - file.lastModified() < CACHE_MAX_AGE_MS
-        if (fresh) return runCatching { file.readText() }.getOrNull()
-        val text = download(urls)
-        if (text != null) {
-            runCatching { file.writeText(text) }
-            return text
-        }
-        return if (file.isFile) runCatching { file.readText() }.getOrNull() else null
-    }
-
-    private fun download(urls: List<String>): String? {
-        for (url in urls) {
-            try {
-                val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 6_000
-                    readTimeout = 10_000
-                    setRequestProperty("User-Agent", "PhiView/1.1")
-                }
-                connection.inputStream.bufferedReader(Charsets.UTF_8).use { reader ->
-                    return reader.readText()
-                }
-            } catch (_: Exception) {
-                // Try the next mirror.
-            }
-        }
-        return null
-    }
-
-    private fun splitCsv(line: String): List<String> {
-        val cells = ArrayList<String>()
-        val current = StringBuilder()
-        var quoted = false
-        for (ch in line) {
-            when {
-                ch == '"' -> quoted = !quoted
-                ch == ',' && !quoted -> {
-                    cells += current.toString()
-                    current.setLength(0)
-                }
-                else -> current.append(ch)
-            }
-        }
-        cells += current.toString()
-        return cells
-    }
-
     companion object {
-        private const val CACHE_CSV = "detail_info.csv"
-        private const val CACHE_NOTES = "detail_notes.json"
-        private const val CACHE_LIST = "detail_infolist.json"
-        private const val CACHE_MAX_AGE_MS = 7L * 24 * 60 * 60 * 1000
         private val RANKS = listOf("EZ", "HD", "IN", "AT")
-
-        private const val BASE =
-            "https://cdn.jsdelivr.net/gh/Catrong/phi-plugin-resources@main/info/"
-        private const val FASTLY =
-            "https://fastly.jsdelivr.net/gh/Catrong/phi-plugin-resources@main/info/"
-        private const val RAW =
-            "https://raw.githubusercontent.com/Catrong/phi-plugin-resources/main/info/"
-        private const val GHFAST =
-            "https://ghfast.top/https://raw.githubusercontent.com/Catrong/phi-plugin-resources/main/info/"
-
-        private fun mirrors(file: String) = listOf(
-            BASE + file,
-            FASTLY + file,
-            RAW + file,
-            GHFAST + file,
-        )
-
-        private val INFO_URLS = mirrors("info.csv")
-        private val NOTES_URLS = mirrors("notesInfo.json")
-        private val LIST_URLS = mirrors("infolist.json")
 
         @Volatile
         private var instance: SongDetailRepository? = null

@@ -688,12 +688,11 @@ private fun BestRow(label: String, labelColor: Color, record: ScoreRecord) {
 /** Official Phigros grade artwork (drawable-nodpi/rank_*). */
 private fun gradeRes(record: ScoreRecord): Int = when {
     record.score >= 1_000_000 -> R.drawable.rank_phi
-    record.fullCombo -> R.drawable.rank_v_fc
-    record.score >= 960_000 -> R.drawable.rank_v
+    record.score >= 960_000 -> if (record.fullCombo) R.drawable.rank_v_fc else R.drawable.rank_v
     record.score >= 920_000 -> R.drawable.rank_s
     record.score >= 880_000 -> R.drawable.rank_a
-    record.score >= 840_000 -> R.drawable.rank_b
-    record.score >= 800_000 -> R.drawable.rank_c
+    record.score >= 820_000 -> R.drawable.rank_b
+    record.score >= 700_000 -> R.drawable.rank_c
     else -> R.drawable.rank_f
 }
 
