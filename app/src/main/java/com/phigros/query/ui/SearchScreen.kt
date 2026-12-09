@@ -104,10 +104,15 @@ fun SearchScreen(
     val focusRequester = remember { FocusRequester() }
 
     val songs by produceState<List<SongInfo>>(initialValue = emptyList()) {
+        val database = SongDatabase(context.applicationContext)
         value = withContext(Dispatchers.IO) {
-            val database = SongDatabase(context.applicationContext)
             database.ensureLoaded()
             database.allSongs()
+        }
+        // Always pull the latest catalog when the search page opens.
+        val refreshed = withContext(Dispatchers.IO) { database.refreshLatest() }
+        if (refreshed) {
+            value = withContext(Dispatchers.IO) { database.allSongs() }
         }
     }
 
@@ -398,7 +403,8 @@ private fun SearchResultRow(song: SongInfo, onClick: () -> Unit) {
     }
 }
 
-/** Difficulty colour used by the merged badge (EZ green / HD blue / IN red / AT purple). */
+/** Difficulty colour helper retained for future per-difficulty accents. */
+@Suppress("unused")
 internal fun difficultyBadgeColor(rank: String): Color = when (rank.uppercase(Locale.ROOT)) {
     "EZ" -> Color(0xFF4CC38A)
     "HD" -> Color(0xFF4A90E2)
@@ -413,8 +419,6 @@ internal fun difficultyBadgeColor(rank: String): Color = when (rank.uppercase(Lo
  */
 @Composable
 internal fun DifficultyBadge(rank: String, constant: Double?) {
-    val at = rank.equals("AT", ignoreCase = true)
-    val color = difficultyBadgeColor(rank)
     val label = if (constant != null && constant > 0) {
         "$rank ${String.format(Locale.US, "%.1f", constant)}"
     } else {
@@ -423,19 +427,14 @@ internal fun DifficultyBadge(rank: String, constant: Double?) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
-            .background(if (at) Color(0xFF6E737B) else color.copy(alpha = 0.18f))
-            .border(
-                1.dp,
-                if (at) Color.Transparent else color.copy(alpha = 0.35f),
-                RoundedCornerShape(7.dp),
-            )
+            .background(Color(0xFF6E737B))
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(
             text = label,
             fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
-            color = if (at) Color.White else color,
+            color = Color.White,
         )
     }
 }
@@ -446,29 +445,23 @@ private fun SearchCover(song: SongInfo) {
     val cover by produceState<Bitmap?>(initialValue = null, song.id) {
         value = CoverRepository.load(context, song.id)
     }
-    Box(
-        modifier = Modifier
-            .size(64.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.18f)),
-        contentAlignment = Alignment.Center,
-    ) {
-        val bitmap = cover
-        if (bitmap != null) {
-            Image(
-                bitmap = bitmap.asImageBitmap(),
-                contentDescription = song.name,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Fit,
-            )
-        } else {
-            Text(
-                text = song.name.take(1).uppercase(),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
-            )
-        }
+    val bitmap = cover
+    if (bitmap != null) {
+        // No frame or clipping: show the whole cover, height slightly under the row height.
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = song.name,
+            modifier = Modifier.height(56.dp),
+            contentScale = ContentScale.Fit,
+        )
+    } else {
+        Text(
+            text = song.name.take(1).uppercase(),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.width(44.dp),
+        )
     }
 }
 

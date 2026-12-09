@@ -25,6 +25,12 @@ class SongDatabase(private val context: Context) {
     private val cacheFile: File
         get() = File(context.filesDir, CACHE_NAME)
 
+    private val catalogCache: File
+        get() = File(context.filesDir, "catalog_info.csv")
+
+    private val diffCache: File
+        get() = File(context.filesDir, "catalog_diff.csv")
+
     @Synchronized
     fun ensureLoaded() {
         if (loaded) return
@@ -58,7 +64,28 @@ class SongDatabase(private val context: Context) {
                 if (age in 0..CACHE_MAX_AGE_MS) parseRemote(cacheFile.readText(), overwrite = false)
             }
         }
+        // Latest catalog snapshot (info + difficulty tables) cached on the last refresh.
+        runCatching { if (catalogCache.isFile) parseCatalog(catalogCache.readText()) }
+        runCatching { if (diffCache.isFile) parseDifficulty(diffCache.readText()) }
         loaded = true
+    }
+
+    /**
+     * Pulls the latest song catalog from the phi-plugin resource tables so the
+     * search page always reflects newly released songs and updated constants.
+     * Runs on the caller's thread (call from Dispatchers.IO).
+     */
+    @Synchronized
+    fun refreshLatest(): Boolean {
+        ensureLoaded()
+        val info = download(CATALOG_URLS)
+        val diff = download(DIFFICULTY_URLS)
+        if (info == null && diff == null) return false
+        info?.let { parseCatalog(it) }
+        diff?.let { parseDifficulty(it) }
+        runCatching { info?.let { catalogCache.writeText(it) } }
+        runCatching { diff?.let { diffCache.writeText(it) } }
+        return true
     }
 
     fun find(rawKey: String): SongInfo? {
@@ -125,8 +152,72 @@ class SongDatabase(private val context: Context) {
         }
     }
 
-    private fun downloadRemote(): String? {
-        for (url in REMOTE_URLS) {
+    /** New 8-column comma-separated catalog: id, name, composer, illustrator, EZ..AT charters. */
+    private fun parseCatalog(text: String) {
+        text.lineSequence().drop(1).forEach { line ->
+            if (line.isBlank()) return@forEach
+            val cells = splitCsv(line)
+            if (cells.size < 3) return@forEach
+            val id = cells[0].trim()
+            if (id.isEmpty()) return@forEach
+            val name = cells[1].trim()
+            val composer = cells[2].trim()
+            val existing = songs[id]
+            songs[id] = if (existing != null) {
+                existing.copy(
+                    name = name.ifEmpty { existing.name },
+                    composer = composer.ifEmpty { existing.composer },
+                )
+            } else {
+                SongInfo(id = id, name = name, composer = composer, difficulties = emptyMap())
+            }
+        }
+    }
+
+    /** Constant table: id,EZ,HD,IN,AT (empty cell = difficulty not present). */
+    private fun parseDifficulty(text: String) {
+        text.lineSequence().drop(1).forEach { line ->
+            if (line.isBlank()) return@forEach
+            val cells = splitCsv(line)
+            if (cells.size < 2) return@forEach
+            val id = cells[0].trim()
+            if (id.isEmpty()) return@forEach
+            val diffs = buildMap {
+                RANKS.forEachIndexed { index, rank ->
+                    cells.getOrNull(index + 1)?.trim()?.toDoubleOrNull()?.let { put(rank, it) }
+                }
+            }
+            if (diffs.isEmpty()) return@forEach
+            val existing = songs[id]
+            songs[id] = existing?.copy(difficulties = diffs) ?: SongInfo(
+                id = id,
+                name = id.substringBefore('.').ifEmpty { id },
+                composer = "",
+                difficulties = diffs,
+            )
+        }
+    }
+
+    private fun splitCsv(line: String): List<String> {
+        val cells = ArrayList<String>()
+        val current = StringBuilder()
+        var quoted = false
+        for (ch in line) {
+            when {
+                ch == '"' -> quoted = !quoted
+                ch == ',' && !quoted -> {
+                    cells += current.toString()
+                    current.setLength(0)
+                }
+                else -> current.append(ch)
+            }
+        }
+        cells += current.toString()
+        return cells
+    }
+
+    private fun download(urls: List<String>): String? {
+        for (url in urls) {
             try {
                 val connection = (URL(url).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 5_000
@@ -143,15 +234,32 @@ class SongDatabase(private val context: Context) {
         return null
     }
 
+    private fun downloadRemote(): String? = download(REMOTE_URLS)
+
     private companion object {
         const val CACHE_NAME = "songinfo_remote.tsv"
         const val CACHE_MAX_AGE_MS = 24L * 60 * 60 * 1000
         const val REMOTE_RETRY_MS = 6L * 60 * 60 * 1000
+        val RANKS = listOf("EZ", "HD", "IN", "AT")
         val REMOTE_URLS = listOf(
             "https://cdn.jsdelivr.net/gh/Catrong/phi-plugin@main/resources/info/info.csv",
             "https://fastly.jsdelivr.net/gh/Catrong/phi-plugin@main/resources/info/info.csv",
             "https://raw.githubusercontent.com/Catrong/phi-plugin/main/resources/info/info.csv",
             "https://ghfast.top/https://raw.githubusercontent.com/Catrong/phi-plugin/main/resources/info/info.csv",
+        )
+        private const val CATALOG_BASE =
+            "https://cdn.jsdelivr.net/gh/Catrong/phi-plugin-resources@main/info/"
+        val CATALOG_URLS = listOf(
+            CATALOG_BASE + "info.csv",
+            "https://fastly.jsdelivr.net/gh/Catrong/phi-plugin-resources@main/info/info.csv",
+            "https://raw.githubusercontent.com/Catrong/phi-plugin-resources/main/info/info.csv",
+            "https://ghfast.top/https://raw.githubusercontent.com/Catrong/phi-plugin-resources/main/info/info.csv",
+        )
+        val DIFFICULTY_URLS = listOf(
+            CATALOG_BASE + "difficulty.csv",
+            "https://fastly.jsdelivr.net/gh/Catrong/phi-plugin-resources@main/info/difficulty.csv",
+            "https://raw.githubusercontent.com/Catrong/phi-plugin-resources/main/info/difficulty.csv",
+            "https://ghfast.top/https://raw.githubusercontent.com/Catrong/phi-plugin-resources/main/info/difficulty.csv",
         )
     }
 }
