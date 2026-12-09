@@ -403,8 +403,7 @@ private fun SearchResultRow(song: SongInfo, onClick: () -> Unit) {
     }
 }
 
-/** Difficulty colour helper retained for future per-difficulty accents. */
-@Suppress("unused")
+/** Per-difficulty accent colours (EZ green / HD blue / IN red / AT purple). */
 internal fun difficultyBadgeColor(rank: String): Color = when (rank.uppercase(Locale.ROOT)) {
     "EZ" -> Color(0xFF4CC38A)
     "HD" -> Color(0xFF4A90E2)
@@ -419,6 +418,9 @@ internal fun difficultyBadgeColor(rank: String): Color = when (rank.uppercase(Lo
  */
 @Composable
 internal fun DifficultyBadge(rank: String, constant: Double?) {
+    val at = rank.equals("AT", ignoreCase = true)
+    // Solid fill in the difficulty colour (AT stays grey); text is white.
+    val background = if (at) Color(0xFF6E737B) else difficultyBadgeColor(rank)
     val label = if (constant != null && constant > 0) {
         "$rank ${String.format(Locale.US, "%.1f", constant)}"
     } else {
@@ -427,7 +429,7 @@ internal fun DifficultyBadge(rank: String, constant: Double?) {
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(7.dp))
-            .background(Color(0xFF6E737B))
+            .background(background)
             .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(
