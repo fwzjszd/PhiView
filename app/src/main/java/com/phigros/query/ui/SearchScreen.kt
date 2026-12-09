@@ -13,12 +13,15 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -32,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
@@ -59,11 +63,16 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.kyant.backdrop.Backdrop
 import com.phigros.query.AppViewModel
 import com.phigros.query.data.CoverRepository
 import com.phigros.query.data.SongDatabase
 import com.phigros.query.data.SongInfo
+import com.phigros.query.data.TagDatabase
+import com.phigros.query.data.TagDefinition
+import com.phigros.query.data.TagDimension
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -101,7 +110,17 @@ fun SearchScreen(
     var rankFilter by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(false) }
     var detailSong by remember { mutableStateOf<SongInfo?>(null) }
+    var selectedTags by remember { mutableStateOf<Set<Int>>(emptySet()) }
+    var showTagFilter by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+
+    val tagDb = remember { TagDatabase(context.applicationContext) }
+    val tagDefs by produceState<Map<Int, TagDefinition>>(initialValue = emptyMap()) {
+        value = withContext(Dispatchers.IO) { tagDb.definitions() }
+    }
+    val tagDims by produceState<List<TagDimension>>(initialValue = emptyList()) {
+        value = withContext(Dispatchers.IO) { tagDb.dimensions() }
+    }
 
     val songs by produceState<List<SongInfo>>(initialValue = emptyList()) {
         val database = SongDatabase(context.applicationContext)
@@ -124,9 +143,21 @@ fun SearchScreen(
         }
     }
 
-    val filtered = remember(songs, query, rankFilter) {
+    val tagSongIds = remember(selectedTags, tagDefs) {
+        if (selectedTags.isEmpty()) {
+            null
+        } else {
+            selectedTags
+                .flatMap { tagId -> tagDb.taggedCharts(tagId) }
+                .map { it.songId.removeSuffix(".0") }
+                .toSet()
+        }
+    }
+
+    val filtered = remember(songs, query, rankFilter, tagSongIds) {
         songs.asSequence()
             .filter { rankFilter == null || it.difficulties.containsKey(rankFilter) }
+            .filter { tagSongIds == null || it.id.removeSuffix(".0") in tagSongIds }
             .filter {
                 query.isBlank() ||
                     it.name.contains(query, ignoreCase = true) ||
@@ -197,6 +228,10 @@ fun SearchScreen(
                         rankFilter = if (rankFilter == rank) null else rank
                     }
                 }
+                SearchFilterChip(
+                    label = if (selectedTags.isEmpty()) "筛选" else "筛选 · ${selectedTags.size}",
+                    selected = selectedTags.isNotEmpty(),
+                ) { showTagFilter = true }
             }
 
             Row(
@@ -240,6 +275,156 @@ fun SearchScreen(
                 }
             }
         }
+
+        if (showTagFilter) {
+            TagFilterDialog(
+                defs = tagDefs,
+                dims = tagDims,
+                selected = selectedTags,
+                onToggle = { id ->
+                    selectedTags = if (id in selectedTags) selectedTags - id else selectedTags + id
+                },
+                onClear = { selectedTags = emptySet() },
+                onDismiss = { showTagFilter = false },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TagFilterDialog(
+    defs: Map<Int, TagDefinition>,
+    dims: List<TagDimension>,
+    selected: Set<Int>,
+    onToggle: (Int) -> Unit,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val surface = MiuixTheme.colorScheme.surface
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val groups = remember(defs, dims) {
+        val used = HashSet<Int>()
+        val result = ArrayList<Pair<String, List<TagDefinition>>>()
+        dims.forEach { dim ->
+            val tags = defs.values
+                .filter { it.id !in used && dim.id in it.parentIds }
+                .sortedBy { it.name }
+            tags.forEach { used += it.id }
+            if (tags.isNotEmpty()) result += dim.name to tags
+        }
+        val rest = defs.values.filter { it.id !in used }.sortedBy { it.name }
+        if (rest.isNotEmpty()) result += "其他" to rest
+        result
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth(0.92f)
+                .clip(RoundedCornerShape(22.dp))
+                .background(surface)
+                .padding(18.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "筛选标签",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onSurface,
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "重置",
+                    fontSize = 13.sp,
+                    color = StateAccent,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onClear)
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (selected.isEmpty()) {
+                    "可多选，命中任一标签的曲目会显示"
+                } else {
+                    "已选 ${selected.size} 个标签"
+                },
+                fontSize = 11.sp,
+                color = secondary,
+            )
+            Spacer(Modifier.height(8.dp))
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                groups.forEach { (title, tags) ->
+                    Text(
+                        text = title,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = secondary,
+                        modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        tags.forEach { tag ->
+                            TagToggleChip(
+                                text = tag.name,
+                                selected = tag.id in selected,
+                                onClick = { onToggle(tag.id) },
+                            )
+                        }
+                    }
+                }
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(StateAccent)
+                    .clickable(onClick = onDismiss),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "完成",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TagToggleChip(text: String, selected: Boolean, onClick: () -> Unit) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    Box(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(
+                if (selected) StateAccent else onSurface.copy(alpha = 0.06f),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else onSurface.copy(alpha = 0.8f),
+        )
     }
 }
 
