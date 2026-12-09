@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,20 +30,23 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.phigros.query.R
+import com.phigros.query.data.ChartTags
 import com.phigros.query.data.CoverRepository
 import com.phigros.query.data.NoteCounts
 import com.phigros.query.data.ScoreRecord
 import com.phigros.query.data.SongDetailRepository
 import com.phigros.query.data.SongInfo
 import com.phigros.query.data.SongMeta
+import com.phigros.query.data.TagDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -51,14 +55,11 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private val DetailPhiGold = Color(0xFFE8B54D)
-
 /** Full-screen chart details for one song: constants, charters, note counts, scores. */
 @Composable
 internal fun SongDetailScreen(
     song: SongInfo,
     records: List<ScoreRecord>,
-    highlightRank: String,
     transparent: Boolean,
     onBack: () -> Unit,
 ) {
@@ -76,6 +77,7 @@ internal fun SongDetailScreen(
         records.filter { it.songId.removeSuffix(".0") == song.id }
             .associateBy { it.rank }
     }
+    val tagDb = remember { TagDatabase(context.applicationContext) }
 
     BackHandler { onBack() }
 
@@ -135,11 +137,12 @@ internal fun SongDetailScreen(
                 }
                 ranks.forEach { rank ->
                     ChartCard(
+                        songId = song.id,
                         rank = rank,
                         constant = song.difficulties[rank],
                         meta = meta,
                         record = played[rank],
-                        highlighted = rank == highlightRank,
+                        tagDb = tagDb,
                     )
                     Spacer(Modifier.height(10.dp))
                 }
@@ -267,24 +270,39 @@ private fun MetaItem(label: String, value: String, modifier: Modifier = Modifier
 
 @Composable
 private fun ChartCard(
+    songId: String,
     rank: String,
     constant: Double?,
     meta: SongMeta?,
     record: ScoreRecord?,
-    highlighted: Boolean,
+    tagDb: TagDatabase,
 ) {
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val onSurface = MiuixTheme.colorScheme.onSurface
     val notes: NoteCounts? = meta?.notes?.get(rank)
     val charter = meta?.charters?.get(rank).orEmpty()
+    val tagItems = remember(tagDb, songId, rank) {
+        val definitions = tagDb.definitions()
+        val chart = runCatching { tagDb.chart(songId, rank) }.getOrNull()
+        if (chart == null || chart.totalVotes < ChartTags.MIN_CHART_VOTES) {
+            emptyList()
+        } else {
+            chart.votes.asSequence()
+                .filter { it.value >= ChartTags.MIN_TAG_VOTES }
+                .sortedByDescending { it.value }
+                .take(3)
+                .mapNotNull { (id, votes) ->
+                    definitions[id]?.name?.let { name -> name to votes }
+                }
+                .toList()
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(
-                MiuixTheme.colorScheme.surface.copy(alpha = if (highlighted) 0.86f else 0.68f),
-            )
+            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.68f))
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -300,10 +318,8 @@ private fun ChartCard(
                 color = onSurface,
             )
             Spacer(Modifier.weight(1f))
-            when {
-                record == null -> Text("未游玩", fontSize = 12.sp, color = secondary)
-                record.isPhi -> Text("PHI", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = DetailPhiGold)
-                record.fullCombo -> Text("FC", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = StateSuccess)
+            if (record == null) {
+                Text("未游玩", fontSize = 12.sp, color = secondary)
             }
         }
         if (charter.isNotBlank()) {
@@ -315,6 +331,27 @@ private fun ChartCard(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "标签", fontSize = 10.sp, color = secondary)
+            if (tagItems.isEmpty()) {
+                Text(
+                    text = "投票过少，暂无法给出标签",
+                    fontSize = 10.sp,
+                    color = secondary.copy(alpha = 0.75f),
+                )
+            } else {
+                tagItems.forEach { (name, votes) ->
+                    TagChip("$name ×$votes")
+                }
+            }
         }
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -332,6 +369,12 @@ private fun ChartCard(
             )
             Spacer(Modifier.weight(1f))
             if (record != null) {
+                Image(
+                    painter = painterResource(gradeRes(record)),
+                    contentDescription = null,
+                    modifier = Modifier.height(16.dp),
+                )
+                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "${String.format(Locale.US, "%,d", record.score)} · ${
                         String.format(Locale.US, "%.2f%%", record.accuracy)
@@ -342,6 +385,35 @@ private fun ChartCard(
                 )
             }
         }
+    }
+}
+
+/** Official Phigros grade artwork (drawable-nodpi/rank_*), same mapping as the overview. */
+private fun gradeRes(record: ScoreRecord): Int = when {
+    record.score >= 1_000_000 -> R.drawable.rank_phi
+    record.fullCombo -> R.drawable.rank_v_fc
+    record.score >= 960_000 -> R.drawable.rank_v
+    record.score >= 920_000 -> R.drawable.rank_s
+    record.score >= 880_000 -> R.drawable.rank_a
+    record.score >= 840_000 -> R.drawable.rank_b
+    record.score >= 800_000 -> R.drawable.rank_c
+    else -> R.drawable.rank_f
+}
+
+@Composable
+private fun TagChip(text: String) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(StateAccent.copy(alpha = 0.12f))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 10.sp,
+            fontWeight = FontWeight.Medium,
+            color = StateAccent,
+        )
     }
 }
 

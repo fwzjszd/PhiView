@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.phigros.query.AppViewModel
 import com.phigros.query.data.CoverRepository
-import com.phigros.query.data.ScoreRecord
 import com.phigros.query.data.SongDatabase
 import com.phigros.query.data.SongInfo
 import kotlinx.coroutines.Dispatchers
@@ -75,25 +74,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val SearchRanks = listOf("EZ", "HD", "IN", "AT")
-private val SearchPhiGold = Color(0xFFE8B54D)
-
-/** One song + difficulty row, played or not. */
-internal data class SongEntry(
-    val song: SongInfo,
-    val rank: String,
-    val constant: Double,
-    val record: ScoreRecord?,
-)
-
-internal fun rankIndexOf(rank: String): Int =
-    SearchRanks.indexOf(rank).let { if (it < 0) SearchRanks.size else it }
 
 /**
  * Standalone song search page. The search pill starts at the position of the
  * circular button in the overview title bar (56dp) and expands leftwards while
  * the page slides in and the bottom dock slides away.
  *
- * Every bundled song and difficulty is searchable; unplayed charts show "--".
+ * One row per song; its available difficulties are listed underneath.
  */
 @Composable
 fun SearchScreen(
@@ -113,7 +100,7 @@ fun SearchScreen(
     var query by remember { mutableStateOf("") }
     var rankFilter by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(false) }
-    var detailEntry by remember { mutableStateOf<SongEntry?>(null) }
+    var detailSong by remember { mutableStateOf<SongInfo?>(null) }
     val focusRequester = remember { FocusRequester() }
 
     val songs by produceState<List<SongInfo>>(initialValue = emptyList()) {
@@ -122,9 +109,6 @@ fun SearchScreen(
             database.ensureLoaded()
             database.allSongs()
         }
-    }
-    val recordMap = remember(records) {
-        records.associateBy { "${it.songId.removeSuffix(".0")}|${it.rank}" }
     }
 
     LaunchedEffect(Unit) { expanded = true }
@@ -135,41 +119,26 @@ fun SearchScreen(
         }
     }
 
-    val filtered = remember(songs, recordMap, query, rankFilter) {
+    val filtered = remember(songs, query, rankFilter) {
         songs.asSequence()
-            .flatMap { song ->
-                song.difficulties.entries.asSequence().map { (rank, constant) ->
-                    SongEntry(
-                        song = song,
-                        rank = rank,
-                        constant = constant,
-                        record = recordMap["${song.id}|$rank"],
-                    )
-                }
-            }
-            .filter { rankFilter == null || it.rank == rankFilter }
+            .filter { rankFilter == null || it.difficulties.containsKey(rankFilter) }
             .filter {
                 query.isBlank() ||
-                    it.song.name.contains(query, ignoreCase = true) ||
-                    it.song.composer.contains(query, ignoreCase = true) ||
-                    it.song.id.contains(query, ignoreCase = true)
+                    it.name.contains(query, ignoreCase = true) ||
+                    it.composer.contains(query, ignoreCase = true) ||
+                    it.id.contains(query, ignoreCase = true)
             }
-            .sortedWith(
-                compareByDescending<SongEntry> { it.record?.effectiveRks ?: -1.0 }
-                    .thenBy { it.song.name.lowercase(Locale.ROOT) }
-                    .thenBy { rankIndexOf(it.rank) },
-            )
+            .sortedBy { it.name.lowercase(Locale.ROOT) }
             .toList()
     }
 
-    val selected = detailEntry
+    val selected = detailSong
     if (selected != null) {
         SongDetailScreen(
-            song = selected.song,
+            song = selected,
             records = records,
-            highlightRank = selected.rank,
             transparent = transparent,
-            onBack = { detailEntry = null },
+            onBack = { detailSong = null },
         )
         return
     }
@@ -232,13 +201,13 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "共 ${filtered.size} 条谱面",
+                    text = "共 ${filtered.size} 首",
                     fontSize = 12.sp,
                     color = secondary,
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "已游玩优先",
+                    text = "点击查看谱面详情",
                     fontSize = 11.sp,
                     color = secondary.copy(alpha = 0.8f),
                 )
@@ -260,8 +229,8 @@ fun SearchScreen(
                     contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(filtered, key = { "${it.song.id}-${it.rank}" }) { entry ->
-                        SearchResultRow(entry) { detailEntry = entry }
+                    items(filtered, key = { it.id }) { song ->
+                        SearchResultRow(song) { detailSong = song }
                     }
                 }
             }
@@ -388,10 +357,9 @@ private fun SearchFilterChip(label: String, selected: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun SearchResultRow(entry: SongEntry, onClick: () -> Unit) {
+private fun SearchResultRow(song: SongInfo, onClick: () -> Unit) {
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val onSurface = MiuixTheme.colorScheme.onSurface
-    val record = entry.record
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -400,11 +368,11 @@ private fun SearchResultRow(entry: SongEntry, onClick: () -> Unit) {
             .padding(vertical = 9.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SearchCover(entry.song)
+        SearchCover(song)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = entry.song.name,
+                text = song.name,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
                 color = onSurface,
@@ -413,50 +381,18 @@ private fun SearchResultRow(entry: SongEntry, onClick: () -> Unit) {
             )
             Spacer(Modifier.height(2.dp))
             Text(
-                text = entry.song.composer.ifBlank { "未知曲师" },
+                text = song.composer.ifBlank { "未知曲师" },
                 fontSize = 11.sp,
                 color = secondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                SearchBadge(
-                    text = "${entry.rank} ${
-                        if (entry.constant > 0) {
-                            String.format(Locale.US, "%.1f", entry.constant)
-                        } else {
-                            "--"
-                        }
-                    }",
-                    color = StateAccent,
-                )
-                if (record != null) {
-                    if (record.isPhi) {
-                        Spacer(Modifier.width(6.dp))
-                        SearchBadge("PHI", SearchPhiGold)
-                    } else if (record.fullCombo) {
-                        Spacer(Modifier.width(6.dp))
-                        SearchBadge("FC", StateSuccess)
-                    }
+            Spacer(Modifier.height(5.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                SearchRanks.filter { song.difficulties.containsKey(it) }.forEach { rank ->
+                    SearchBadge(rank, StateAccent)
                 }
             }
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(horizontalAlignment = Alignment.End) {
-            Text(
-                text = record?.let { String.format(Locale.US, "%,d", it.score) } ?: "--",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (record != null) onSurface else secondary,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = record?.let { "RKS ${formatRks(it.effectiveRks)}" } ?: "未游玩",
-                fontSize = 10.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (record != null) StateAccent else secondary,
-            )
         }
     }
 }
