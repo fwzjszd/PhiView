@@ -306,20 +306,16 @@ private fun ChartCard(
             .padding(14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            SearchBadge(
-                text = "${rank} ${if (constant != null && constant > 0) String.format(Locale.US, "%.1f", constant) else "--"}",
-                color = StateAccent,
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "定数 ${if (constant != null && constant > 0) String.format(Locale.US, "%.1f", constant) else "--"}",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = onSurface,
-            )
+            DifficultyBadge(rank, constant)
             Spacer(Modifier.weight(1f))
             if (record == null) {
                 Text("未游玩", fontSize = 12.sp, color = secondary)
+            } else {
+                Image(
+                    painter = painterResource(gradeRes(record)),
+                    contentDescription = null,
+                    modifier = Modifier.height(20.dp),
+                )
             }
         }
         if (charter.isNotBlank()) {
@@ -369,12 +365,6 @@ private fun ChartCard(
             )
             Spacer(Modifier.weight(1f))
             if (record != null) {
-                Image(
-                    painter = painterResource(gradeRes(record)),
-                    contentDescription = null,
-                    modifier = Modifier.height(16.dp),
-                )
-                Spacer(Modifier.width(6.dp))
                 Text(
                     text = "${String.format(Locale.US, "%,d", record.score)} · ${
                         String.format(Locale.US, "%.2f%%", record.accuracy)

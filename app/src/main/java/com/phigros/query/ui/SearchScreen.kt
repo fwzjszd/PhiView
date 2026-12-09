@@ -390,24 +390,44 @@ private fun SearchResultRow(song: SongInfo, onClick: () -> Unit) {
             Spacer(Modifier.height(5.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 SearchRanks.filter { song.difficulties.containsKey(it) }.forEach { rank ->
-                    SearchBadge(rank, StateAccent)
+                    DifficultyBadge(rank, song.difficulties[rank])
                 }
             }
         }
     }
 }
 
+/** Difficulty colour used by the merged badge (EZ green / HD blue / IN red / AT purple). */
+internal fun difficultyBadgeColor(rank: String): Color = when (rank.uppercase(Locale.ROOT)) {
+    "EZ" -> Color(0xFF4CC38A)
+    "HD" -> Color(0xFF4A90E2)
+    "IN" -> Color(0xFFE8556D)
+    "AT" -> Color(0xFFA57BD9)
+    else -> StateAccent
+}
+
+/**
+ * Translucent difficulty pill showing rank + constant, colour-coded per
+ * difficulty. Used by both the search list and the chart detail cards.
+ */
 @Composable
-internal fun SearchBadge(text: String, color: Color) {
+internal fun DifficultyBadge(rank: String, constant: Double?) {
+    val color = difficultyBadgeColor(rank)
+    val label = if (constant != null && constant > 0) {
+        "$rank ${String.format(Locale.US, "%.1f", constant)}"
+    } else {
+        rank
+    }
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(color.copy(alpha = 0.14f))
-            .padding(horizontal = 5.dp, vertical = 1.dp),
+            .clip(RoundedCornerShape(7.dp))
+            .background(color.copy(alpha = 0.18f))
+            .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(7.dp))
+            .padding(horizontal = 7.dp, vertical = 3.dp),
     ) {
         Text(
-            text = text,
-            fontSize = 9.sp,
+            text = label,
+            fontSize = 10.sp,
             fontWeight = FontWeight.SemiBold,
             color = color,
         )
