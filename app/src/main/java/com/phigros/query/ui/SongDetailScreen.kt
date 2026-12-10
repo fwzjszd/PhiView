@@ -147,7 +147,9 @@ internal fun SongDetailScreen(
                 Spacer(Modifier.height(8.dp))
 
                 val ranks = SearchRanks.filter {
-                    song.difficulties.containsKey(it) || meta?.notes?.containsKey(it) == true
+                    song.difficulties.containsKey(it) ||
+                        meta?.notes?.containsKey(it) == true ||
+                        played.containsKey(it)
                 }
                 ranks.forEach { rank ->
                     ChartCard(
@@ -456,24 +458,26 @@ private fun ChartCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(text = "标签", fontSize = 10.sp, color = secondary)
-            if (tagItems.isEmpty()) {
-                Text(
-                    text = "投票过少，暂无法给出标签",
-                    fontSize = 10.sp,
-                    color = secondary.copy(alpha = 0.75f),
-                )
-            } else {
-                tagItems.forEach { (name, votes) ->
-                    TagChip("$name ×$votes")
+        if (rank != "LEGACY") {
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = "标签", fontSize = 10.sp, color = secondary)
+                if (tagItems.isEmpty()) {
+                    Text(
+                        text = "投票过少，暂无法给出标签",
+                        fontSize = 10.sp,
+                        color = secondary.copy(alpha = 0.75f),
+                    )
+                } else {
+                    tagItems.forEach { (name, votes) ->
+                        TagChip("$name ×$votes")
+                    }
                 }
             }
         }

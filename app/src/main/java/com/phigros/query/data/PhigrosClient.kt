@@ -102,7 +102,9 @@ class PhigrosClient(context: Context) {
             val records = ArrayList<ScoreRecord>(charts.size * 2)
             charts.forEach { (key, levels) ->
                 val info = songDatabase.find(key)
-                for (level in 0..3) {
+                // Slots 0..4: EZ / HD / IN / AT / LEGACY. Legacy charts still hold
+                // scores in the save but never participate in RKS or B30.
+                for (level in 0..4) {
                     val score = levels.getOrNull(level) ?: continue
                     val rank = SaveParser.rankNames[level]
                     val difficulty = info?.difficulties?.get(rank) ?: 0.0
@@ -120,7 +122,9 @@ class PhigrosClient(context: Context) {
                 }
             }
 
-            val ranked = records.sortedWith(
+            // Official ranking only uses the four regular difficulties.
+            val rankedRecords = records.filter { it.rank != "LEGACY" }
+            val ranked = rankedRecords.sortedWith(
                 compareByDescending<ScoreRecord> { it.effectiveRks }
                     .thenByDescending { it.score },
             )
@@ -129,7 +133,7 @@ class PhigrosClient(context: Context) {
             // appear both as P1-P3 and again inside B1-B27.
             val best = ranked.take(30)
             val best27Records = ranked.take(27)
-            val phiRecords = records
+            val phiRecords = rankedRecords
                 .filter { it.isPhi }
                 .sortedWith(
                     compareByDescending<ScoreRecord> { it.effectiveRks }
@@ -152,17 +156,17 @@ class PhigrosClient(context: Context) {
             // always equals RKS even when the player has fewer than 30 records.
             val b30Average = computedRks
             val rksBase = summary.rankingScore.takeIf { it > 0.0 } ?: computedRks
-            val analysis = ChartAnalyzer.analyze(records, rksBase, tagDatabase)
+            val analysis = ChartAnalyzer.analyze(rankedRecords, rksBase, tagDatabase)
             val recommendations = TagRecommender.recommend(
                 analysis = analysis,
-                records = records,
+                records = rankedRecords,
                 tags = tagDatabase,
                 songs = songDatabase,
                 playerRks = rksBase,
             )
 
             val statsByDifficulty = SaveParser.rankNames.take(4).map { rank ->
-                val rankRecords = records.filter { it.rank == rank }
+                val rankRecords = rankedRecords.filter { it.rank == rank }
                 DifficultyStat(
                     rank = rank,
                     clearCount = rankRecords.count { it.score >= 700_000 },
@@ -186,9 +190,9 @@ class PhigrosClient(context: Context) {
                 b30Extra = b30Extra,
                 best30Average = best30Average,
                 b30Average = b30Average,
-                playedCount = records.size,
-                phiCount = records.count { it.isPhi },
-                fullComboCount = records.count { it.fullCombo },
+                playedCount = rankedRecords.size,
+                phiCount = rankedRecords.count { it.isPhi },
+                fullComboCount = rankedRecords.count { it.fullCombo },
                 statsByDifficulty = statsByDifficulty,
                 money = progress.money,
                 analysis = analysis,

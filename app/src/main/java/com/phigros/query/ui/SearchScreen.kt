@@ -70,6 +70,8 @@ import com.phigros.query.AppViewModel
 import com.phigros.query.data.CoverRepository
 import com.phigros.query.data.SongDatabase
 import com.phigros.query.data.SongInfo
+import com.phigros.query.data.SpSong
+import com.phigros.query.data.SpSongDatabase
 import com.phigros.query.data.TagDatabase
 import com.phigros.query.data.TagDefinition
 import com.phigros.query.data.TagDimension
@@ -82,7 +84,7 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val SearchRanks = listOf("EZ", "HD", "IN", "AT")
+internal val SearchRanks = listOf("EZ", "HD", "IN", "AT", "LEGACY")
 
 /**
  * Standalone song search page. The search pill starts at the position of the
@@ -110,6 +112,7 @@ fun SearchScreen(
     var rankFilter by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(false) }
     var detailSong by remember { mutableStateOf<SongInfo?>(null) }
+    var detailSp by remember { mutableStateOf<SpSong?>(null) }
     var selectedTags by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showTagFilter by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
@@ -135,6 +138,21 @@ fun SearchScreen(
         }
     }
 
+    // Special / April Fools songs are standalone entries, never merged into the
+    // regular difficulty list.
+    val spSongs by produceState<List<SpSong>>(initialValue = emptyList()) {
+        value = withContext(Dispatchers.IO) {
+            SpSongDatabase(context.applicationContext).all()
+        }
+    }
+
+    val legacySongIds = remember(records) {
+        records.asSequence()
+            .filter { it.rank == "LEGACY" }
+            .map { it.songId.removeSuffix(".0") }
+            .toSet()
+    }
+
     LaunchedEffect(Unit) { expanded = true }
     LaunchedEffect(songs.isNotEmpty()) {
         if (songs.isNotEmpty()) {
@@ -154,9 +172,15 @@ fun SearchScreen(
         }
     }
 
-    val filtered = remember(songs, query, rankFilter, tagSongIds) {
+    val filtered = remember(songs, query, rankFilter, tagSongIds, legacySongIds) {
         songs.asSequence()
-            .filter { rankFilter == null || it.difficulties.containsKey(rankFilter) }
+            .filter {
+                when (rankFilter) {
+                    null -> true
+                    "LEGACY" -> it.id.removeSuffix(".0") in legacySongIds
+                    else -> it.difficulties.containsKey(rankFilter)
+                }
+            }
             .filter { tagSongIds == null || it.id.removeSuffix(".0") in tagSongIds }
             .filter {
                 query.isBlank() ||
@@ -166,6 +190,31 @@ fun SearchScreen(
             }
             .sortedBy { it.name.lowercase(Locale.ROOT) }
             .toList()
+    }
+
+    // SP songs have no constants or community tags, so they only show in the
+    // unfiltered (or text-only) search.
+    val spFiltered = remember(spSongs, query, rankFilter, selectedTags) {
+        if (rankFilter != null || selectedTags.isNotEmpty()) {
+            emptyList()
+        } else {
+            spSongs.filter {
+                query.isBlank() ||
+                    it.name.contains(query, ignoreCase = true) ||
+                    it.uiName.contains(query, ignoreCase = true) ||
+                    it.composer.contains(query, ignoreCase = true)
+            }
+        }
+    }
+
+    val selectedSp = detailSp
+    if (selectedSp != null) {
+        SpSongDetailScreen(
+            song = selectedSp,
+            transparent = transparent,
+            onBack = { detailSp = null },
+        )
+        return
     }
 
     val selected = detailSong
@@ -241,7 +290,7 @@ fun SearchScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "共 ${filtered.size} 首",
+                    text = "共 ${filtered.size + spFiltered.size} 首",
                     fontSize = 12.sp,
                     color = secondary,
                 )
@@ -258,7 +307,7 @@ fun SearchScreen(
                     title = "正在载入曲目…",
                     subtitle = "首次打开需要加载本地曲目表。",
                 )
-                filtered.isEmpty() -> SearchEmptyState(
+                filtered.isEmpty() && spFiltered.isEmpty() -> SearchEmptyState(
                     title = "没有找到匹配的曲目",
                     subtitle = "换个关键词或难度筛选试试。",
                 )
@@ -270,7 +319,24 @@ fun SearchScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     items(filtered, key = { it.id }) { song ->
-                        SearchResultRow(song) { detailSong = song }
+                        SearchResultRow(
+                            song = song,
+                            hasLegacy = song.id.removeSuffix(".0") in legacySongIds,
+                        ) { detailSong = song }
+                    }
+                    if (spFiltered.isNotEmpty()) {
+                        item(key = "sp-header") {
+                            Text(
+                                text = "愚人节 / SP 特殊曲目",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = secondary,
+                                modifier = Modifier.padding(top = 16.dp, bottom = 6.dp),
+                            )
+                        }
+                        items(spFiltered, key = { it.id }) { sp ->
+                            SpSearchRow(sp) { detailSp = sp }
+                        }
                     }
                 }
             }
@@ -547,7 +613,7 @@ private fun SearchFilterChip(label: String, selected: Boolean, onClick: () -> Un
 }
 
 @Composable
-private fun SearchResultRow(song: SongInfo, onClick: () -> Unit) {
+private fun SearchResultRow(song: SongInfo, hasLegacy: Boolean, onClick: () -> Unit) {
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val onSurface = MiuixTheme.colorScheme.onSurface
     Row(
@@ -583,17 +649,22 @@ private fun SearchResultRow(song: SongInfo, onClick: () -> Unit) {
                 SearchRanks.filter { song.difficulties.containsKey(it) }.forEach { rank ->
                     DifficultyBadge(rank, song.difficulties[rank])
                 }
+                if (hasLegacy) {
+                    DifficultyBadge("LEGACY", null)
+                }
             }
         }
     }
 }
 
-/** Per-difficulty accent colours (EZ green / HD blue / IN red / AT purple). */
+/** Per-difficulty accent colours (EZ green / HD blue / IN red / AT purple, LEGACY grey). */
 internal fun difficultyBadgeColor(rank: String): Color = when (rank.uppercase(Locale.ROOT)) {
     "EZ" -> Color(0xFF4CC38A)
     "HD" -> Color(0xFF4A90E2)
     "IN" -> Color(0xFFE8556D)
     "AT" -> Color(0xFFA57BD9)
+    "LEGACY" -> Color(0xFF6E737B)
+    "SP" -> Color(0xFFB08948)
     else -> StateAccent
 }
 
@@ -644,6 +715,81 @@ private fun SearchCover(song: SongInfo) {
     } else {
         Text(
             text = song.name.take(1).uppercase(),
+            fontSize = 18.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            modifier = Modifier.width(44.dp),
+        )
+    }
+}
+
+@Composable
+private fun SpSearchRow(sp: SpSong, onClick: () -> Unit) {
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        SpCover(sp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            AutoShrinkText(
+                text = sp.name,
+                modifier = Modifier.fillMaxWidth(),
+                color = onSurface,
+                fontSize = 14.sp,
+                minFontSize = 11.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = sp.composer.ifBlank { "未知曲师" },
+                fontSize = 11.sp,
+                color = secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(5.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                DifficultyBadge("SP", null)
+                Text(
+                    text = "${sp.charts.size} 个特殊谱面",
+                    fontSize = 10.sp,
+                    color = secondary,
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpCover(sp: SpSong) {
+    val context = LocalContext.current
+    val cover by produceState<Bitmap?>(initialValue = null, sp.id) {
+        value = CoverRepository.loadExternal(
+            context = context,
+            cacheKey = sp.id,
+            urls = listOf(sp.illustration, sp.illustrationBig),
+        )
+    }
+    val bitmap = cover
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap.asImageBitmap(),
+            contentDescription = sp.name,
+            modifier = Modifier.height(56.dp),
+            contentScale = ContentScale.Fit,
+        )
+    } else {
+        Text(
+            text = sp.name.take(1).uppercase(),
             fontSize = 18.sp,
             fontWeight = FontWeight.SemiBold,
             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

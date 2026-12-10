@@ -77,6 +77,24 @@ object CoverRepository {
         )
     }
 
+    /** Loads an illustration from absolute external URLs (special / SP songs). */
+    suspend fun loadExternal(
+        context: Context,
+        cacheKey: String,
+        urls: List<String>,
+        highRes: Boolean = false,
+    ): Bitmap? {
+        val usable = urls.filter { it.startsWith("http") }
+        if (usable.isEmpty()) return null
+        return loadFromMirrors(
+            context = context,
+            cacheKey = "ext:$cacheKey",
+            urlKey = "",
+            highRes = highRes,
+            urlMirrors = usable,
+        )
+    }
+
     private suspend fun loadInternal(
         context: Context,
         songId: String,
