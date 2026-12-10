@@ -41,16 +41,28 @@ object CoverRepository {
     @Volatile
     private var preferredMirror = 0
 
-    suspend fun load(context: Context, songId: String): Bitmap? = withContext(Dispatchers.IO) {
+    suspend fun load(context: Context, songId: String): Bitmap? =
+        loadInternal(context, songId, highRes = false)
+
+    /** Full-resolution illustration from the `ill` folder, used by the viewer. */
+    suspend fun loadHighRes(context: Context, songId: String): Bitmap? =
+        loadInternal(context, songId, highRes = true)
+
+    private suspend fun loadInternal(
+        context: Context,
+        songId: String,
+        highRes: Boolean,
+    ): Bitmap? = withContext(Dispatchers.IO) {
         val key = songId.removeSuffix(".0")
         if (key.isBlank()) return@withContext null
-        memory.get(key)?.let { return@withContext it }
-        if (key in missing) return@withContext null
+        val cacheKey = if (highRes) "hi:$key" else key
+        memory.get(cacheKey)?.let { return@withContext it }
+        if (cacheKey in missing) return@withContext null
 
-        val file = cacheFile(context, key)
+        val file = cacheFile(context, cacheKey)
         if (file.exists()) {
-            decodeFile(file)?.let {
-                memory.put(key, it)
+            decodeFile(file, highRes)?.let {
+                memory.put(cacheKey, it)
                 return@withContext it
             }
         }
@@ -62,21 +74,23 @@ object CoverRepository {
             var allNotFound = true
             for (offset in mirrors.indices) {
                 val index = (start + offset) % mirrors.size
-                val url = mirrors[index].replace("{q}", encoded)
+                val url = mirrors[index]
+                    .replace("illLow", if (highRes) "ill" else "illLow")
+                    .replace("{q}", encoded)
                 when (val fetch = fetch(url)) {
                     is Fetch.Success -> {
-                        val bitmap = decodeBytes(fetch.bytes) ?: continue
+                        val bitmap = decodeBytes(fetch.bytes, highRes) ?: continue
                         file.parentFile?.mkdirs()
                         runCatching { file.writeBytes(fetch.bytes) }
                         preferredMirror = index
-                        memory.put(key, bitmap)
+                        memory.put(cacheKey, bitmap)
                         return@withContext bitmap
                     }
                     Fetch.NotFound -> Unit
                     Fetch.Error -> allNotFound = false
                 }
             }
-            if (allNotFound) missing += key
+            if (allNotFound) missing += cacheKey
             null
         } finally {
             permits.release()
@@ -112,29 +126,30 @@ object CoverRepository {
         }
     }.getOrDefault(Fetch.Error)
 
-    private fun decodeFile(file: File): Bitmap? {
+    private fun decodeFile(file: File, highRes: Boolean = false): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         return BitmapFactory.decodeFile(
             file.path,
-            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds) },
+            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, highRes) },
         )
     }
 
-    private fun decodeBytes(bytes: ByteArray): Bitmap? {
+    private fun decodeBytes(bytes: ByteArray, highRes: Boolean = false): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         return BitmapFactory.decodeByteArray(
             bytes,
             0,
             bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds) },
+            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, highRes) },
         )
     }
 
-    private fun sampleSize(bounds: BitmapFactory.Options): Int {
+    private fun sampleSize(bounds: BitmapFactory.Options, highRes: Boolean = false): Int {
+        val limit = if (highRes) 2048 else 384
         var sample = 1
-        while (bounds.outWidth / sample > 384 || bounds.outHeight / sample > 384) {
+        while (bounds.outWidth / sample > limit || bounds.outHeight / sample > limit) {
             sample *= 2
         }
         return sample
