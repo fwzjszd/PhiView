@@ -53,12 +53,14 @@ import com.phigros.query.data.ChartTags
 import com.phigros.query.data.CoverRepository
 import com.phigros.query.data.NoteCounts
 import com.phigros.query.data.ScoreRecord
-import com.phigros.query.data.SongDatabase
 import com.phigros.query.data.SongDetailRepository
 import com.phigros.query.data.SongInfo
 import com.phigros.query.data.SongMeta
 import com.phigros.query.data.TagDatabase
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Icon
@@ -90,15 +92,6 @@ internal fun SongDetailScreen(
     }
     val tagDb = remember { TagDatabase(context.applicationContext) }
     var showViewer by remember { mutableStateOf(false) }
-    // Same-name entries can carry different illustrations (e.g. Another Me).
-    val coverIds by produceState<List<String>>(initialValue = listOf(song.id), song.id) {
-        value = withContext(Dispatchers.IO) {
-            val database = SongDatabase(context.applicationContext)
-            database.ensureLoaded()
-            val sameName = database.allSongs().filter { it.name == song.name }.map { it.id }
-            (listOf(song.id) + sameName).distinct()
-        }
-    }
 
     BackHandler { onBack() }
 
@@ -174,16 +167,39 @@ internal fun SongDetailScreen(
 
     if (showViewer) {
         CoverViewerDialog(
-            name = song.name,
-            ids = coverIds,
+            song = song,
             onDismiss = { showViewer = false },
         )
     }
 }
 
+/** One page of the viewer: a rank-specific illustration, or the default song art. */
+private data class CoverPage(val label: String, val bitmap: Bitmap?)
+
 @Composable
-private fun CoverViewerDialog(name: String, ids: List<String>, onDismiss: () -> Unit) {
-    val pagerState = rememberPagerState(pageCount = { ids.size })
+private fun CoverViewerDialog(song: SongInfo, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val ranks = remember(song) {
+        listOf("EZ", "HD", "IN", "AT").filter { song.difficulties.containsKey(it) }
+    }
+    val pages by produceState(initialValue = listOf(CoverPage("", null)), song.id) {
+        val base = withContext(Dispatchers.IO) { CoverRepository.loadHighRes(context, song.id) }
+        value = listOf(CoverPage("", base))
+        if (ranks.size > 1) {
+            // Only a few songs have per-difficulty art; others fall back to the default cover.
+            val variants = coroutineScope {
+                ranks.map { rank ->
+                    async(Dispatchers.IO) {
+                        CoverRepository.loadRankVariant(context, song.name, rank)
+                            ?.let { CoverPage(rank, it) }
+                    }
+                }.awaitAll()
+            }.filterNotNull()
+            if (variants.isNotEmpty()) value = variants
+        }
+    }
+    val pagerState = rememberPagerState(pageCount = { pages.size })
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -197,7 +213,7 @@ private fun CoverViewerDialog(name: String, ids: List<String>, onDismiss: () -> 
                 state = pagerState,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                CoverZoomPage(id = ids[page], name = name)
+                CoverZoomPage(page = pages[page], name = song.name)
             }
 
             Row(
@@ -222,40 +238,29 @@ private fun CoverViewerDialog(name: String, ids: List<String>, onDismiss: () -> 
                 }
             }
 
-            if (ids.size > 1) {
-                Text(
-                    text = "${pagerState.currentPage + 1} / ${ids.size}",
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.85f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 28.dp),
-                )
-            } else {
-                Text(
-                    text = "完整曲绘",
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.6f),
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 28.dp),
-                )
-            }
+            Text(
+                text = if (pages.size > 1) {
+                    val label = pages[pagerState.currentPage.coerceIn(pages.indices)].label
+                    val prefix = if (label.isBlank()) "" else "$label · "
+                    "$prefix${pagerState.currentPage + 1} / ${pages.size}"
+                } else {
+                    "完整曲绘"
+                },
+                fontSize = 12.sp,
+                color = Color.White.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 28.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun CoverZoomPage(id: String, name: String) {
-    val context = LocalContext.current
-    val bitmap by produceState<Bitmap?>(initialValue = null, id) {
-        value = CoverRepository.loadHighRes(context, id)
-    }
-
+private fun CoverZoomPage(page: CoverPage, name: String) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val image = bitmap
+        val image = page.bitmap
         if (image != null) {
             // Full-resolution illustration scaled to fit; horizontal swipes page through variants.
             Image(
@@ -414,7 +419,6 @@ private fun ChartCard(
             chart.votes.asSequence()
                 .filter { it.value >= ChartTags.MIN_TAG_VOTES }
                 .sortedByDescending { it.value }
-                .take(3)
                 .mapNotNull { (id, votes) ->
                     definitions[id]?.name?.let { name -> name to votes }
                 }

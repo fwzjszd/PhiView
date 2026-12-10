@@ -15,14 +15,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * 曲绘来自 phi-plugin-ill 的 illLow 目录，文件名与存档里的曲目 key 一致（去掉末尾 .0）。
+ * 曲绘来自 phi-plugin-ill 的 illLow / ill 目录，文件名与存档里的曲目 key 一致（去掉末尾 .0）。
+ *
+ * 少数曲目每个难度有独立曲绘（例如 What do you want more than a Happy ending?），
+ * 这类图来自 phigros-illustration 仓库，文件名是「曲名 - 难度」。
  *
  * cdn.jsdelivr.net 与 raw.githubusercontent.com 在国内网络下经常不可达，
  * 因此按可用性依次尝试多个镜像，并记住本次会话中第一个成功的镜像。
  */
 object CoverRepository {
 
-    private val memory = object : LruCache<String, Bitmap>(8 * 1024 * 1024) {
+    private val memory = object : LruCache<String, Bitmap>(24 * 1024 * 1024) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.byteCount
     }
     private val permits = Semaphore(3)
@@ -38,6 +41,15 @@ object CoverRepository {
         "https://raw.githubusercontent.com/Catrong/phi-plugin-ill/main/illLow/{q}.png",
     )
 
+    private val variantMirrors = listOf(
+        "https://fastly.jsdelivr.net/gh/Shell-chen/phigros-illustration@main/illustration/{q}.png",
+        "https://gcore.jsdelivr.net/gh/Shell-chen/phigros-illustration@main/illustration/{q}.png",
+        "https://cdn.jsdelivr.net/gh/Shell-chen/phigros-illustration@main/illustration/{q}.png",
+        "https://ghfast.top/https://raw.githubusercontent.com/Shell-chen/phigros-illustration/main/illustration/{q}.png",
+        "https://gh-proxy.com/https://raw.githubusercontent.com/Shell-chen/phigros-illustration/main/illustration/{q}.png",
+        "https://raw.githubusercontent.com/Shell-chen/phigros-illustration/main/illustration/{q}.png",
+    )
+
     @Volatile
     private var preferredMirror = 0
 
@@ -48,14 +60,49 @@ object CoverRepository {
     suspend fun loadHighRes(context: Context, songId: String): Bitmap? =
         loadInternal(context, songId, highRes = true)
 
+    /**
+     * Rank-specific illustration. Only a handful of songs ship different art per
+     * difficulty; returns null (and remembers it) for every other song.
+     */
+    suspend fun loadRankVariant(context: Context, songName: String, rank: String): Bitmap? {
+        val title = songName.trim().removeSuffix("?").trim()
+        if (title.isBlank()) return null
+        val urlKey = Uri.encode("$title - ${rank.uppercase()}")
+        return loadFromMirrors(
+            context = context,
+            cacheKey = "variant:$urlKey",
+            urlKey = urlKey,
+            highRes = true,
+            urlMirrors = variantMirrors,
+        )
+    }
+
     private suspend fun loadInternal(
         context: Context,
         songId: String,
         highRes: Boolean,
-    ): Bitmap? = withContext(Dispatchers.IO) {
+    ): Bitmap? {
         val key = songId.removeSuffix(".0")
-        if (key.isBlank()) return@withContext null
-        val cacheKey = if (highRes) "hi:$key" else key
+        if (key.isBlank()) return null
+        val urlMirrors = mirrors.map {
+            it.replace("illLow", if (highRes) "ill" else "illLow")
+        }
+        return loadFromMirrors(
+            context = context,
+            cacheKey = if (highRes) "hi:$key" else key,
+            urlKey = Uri.encode(key),
+            highRes = highRes,
+            urlMirrors = urlMirrors,
+        )
+    }
+
+    private suspend fun loadFromMirrors(
+        context: Context,
+        cacheKey: String,
+        urlKey: String,
+        highRes: Boolean,
+        urlMirrors: List<String>,
+    ): Bitmap? = withContext(Dispatchers.IO) {
         memory.get(cacheKey)?.let { return@withContext it }
         if (cacheKey in missing) return@withContext null
 
@@ -69,14 +116,11 @@ object CoverRepository {
 
         permits.acquire()
         try {
-            val encoded = Uri.encode(key)
             val start = preferredMirror
             var allNotFound = true
-            for (offset in mirrors.indices) {
-                val index = (start + offset) % mirrors.size
-                val url = mirrors[index]
-                    .replace("illLow", if (highRes) "ill" else "illLow")
-                    .replace("{q}", encoded)
+            for (offset in urlMirrors.indices) {
+                val index = (start + offset) % urlMirrors.size
+                val url = urlMirrors[index].replace("{q}", urlKey)
                 when (val fetch = fetch(url)) {
                     is Fetch.Success -> {
                         val bitmap = decodeBytes(fetch.bytes, highRes) ?: continue
