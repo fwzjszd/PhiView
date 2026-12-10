@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -116,6 +117,8 @@ fun SearchScreen(
     var selectedTags by remember { mutableStateOf<Set<Int>>(emptySet()) }
     var showTagFilter by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
+    // Hoisted so the list keeps its scroll position while a detail page is shown.
+    val listState = rememberLazyListState()
 
     val tagDb = remember { TagDatabase(context.applicationContext) }
     val tagDefs by produceState<Map<Int, TagDefinition>>(initialValue = emptyMap()) {
@@ -312,6 +315,7 @@ fun SearchScreen(
                     subtitle = "换个关键词或难度筛选试试。",
                 )
                 else -> LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxSize()
                         .navigationBarsPadding(),
