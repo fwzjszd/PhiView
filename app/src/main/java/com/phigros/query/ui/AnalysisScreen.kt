@@ -97,6 +97,7 @@ fun AnalysisScreen(
             } else {
                 item { SummaryCard(result, report, liquidGlass, hasBackground, backdrop) }
                 item { DifficultyCard(report, liquidGlass, hasBackground, backdrop) }
+                item { AccuracyScatterCard(result, liquidGlass, hasBackground, backdrop) }
                 item { TagStrengthCard(result, liquidGlass, hasBackground, backdrop) }
                 item { RecommendationCard(result, liquidGlass, hasBackground, backdrop) }
                 item { AdviceCard(report, liquidGlass, hasBackground, backdrop) }
