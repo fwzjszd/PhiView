@@ -60,6 +60,10 @@ object CoverRepository {
     suspend fun loadHighRes(context: Context, songId: String): Bitmap? =
         loadInternal(context, songId, highRes = true)
 
+    /** Higher-resolution illustration used by the 2× share poster cards. */
+    suspend fun loadForPoster(context: Context, songId: String): Bitmap? =
+        loadInternal(context, songId, highRes = false, maxSize = 1024)
+
     /**
      * Rank-specific illustration. Only a handful of songs ship different art per
      * difficulty; returns null (and remembers it) for every other song.
@@ -99,6 +103,7 @@ object CoverRepository {
         context: Context,
         songId: String,
         highRes: Boolean,
+        maxSize: Int? = null,
     ): Bitmap? {
         val key = songId.removeSuffix(".0")
         if (key.isBlank()) return null
@@ -107,10 +112,15 @@ object CoverRepository {
         }
         return loadFromMirrors(
             context = context,
-            cacheKey = if (highRes) "hi:$key" else key,
+            cacheKey = when {
+                maxSize != null -> "sd$maxSize:$key"
+                highRes -> "hi:$key"
+                else -> key
+            },
             urlKey = Uri.encode(key),
             highRes = highRes,
             urlMirrors = urlMirrors,
+            maxSize = maxSize,
         )
     }
 
@@ -120,13 +130,14 @@ object CoverRepository {
         urlKey: String,
         highRes: Boolean,
         urlMirrors: List<String>,
+        maxSize: Int? = null,
     ): Bitmap? = withContext(Dispatchers.IO) {
         memory.get(cacheKey)?.let { return@withContext it }
         if (cacheKey in missing) return@withContext null
 
         val file = cacheFile(context, cacheKey)
         if (file.exists()) {
-            decodeFile(file, highRes)?.let {
+            decodeFile(file, highRes, maxSize)?.let {
                 memory.put(cacheKey, it)
                 return@withContext it
             }
@@ -141,7 +152,7 @@ object CoverRepository {
                 val url = urlMirrors[index].replace("{q}", urlKey)
                 when (val fetch = fetch(url)) {
                     is Fetch.Success -> {
-                        val bitmap = decodeBytes(fetch.bytes, highRes) ?: continue
+                        val bitmap = decodeBytes(fetch.bytes, highRes, maxSize) ?: continue
                         file.parentFile?.mkdirs()
                         runCatching { file.writeBytes(fetch.bytes) }
                         preferredMirror = index
@@ -188,28 +199,28 @@ object CoverRepository {
         }
     }.getOrDefault(Fetch.Error)
 
-    private fun decodeFile(file: File, highRes: Boolean = false): Bitmap? {
+    private fun decodeFile(file: File, highRes: Boolean = false, maxSize: Int? = null): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeFile(file.path, bounds)
         return BitmapFactory.decodeFile(
             file.path,
-            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, highRes) },
+            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, highRes, maxSize) },
         )
     }
 
-    private fun decodeBytes(bytes: ByteArray, highRes: Boolean = false): Bitmap? {
+    private fun decodeBytes(bytes: ByteArray, highRes: Boolean = false, maxSize: Int? = null): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
         return BitmapFactory.decodeByteArray(
             bytes,
             0,
             bytes.size,
-            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, highRes) },
+            BitmapFactory.Options().apply { inSampleSize = sampleSize(bounds, highRes, maxSize) },
         )
     }
 
-    private fun sampleSize(bounds: BitmapFactory.Options, highRes: Boolean = false): Int {
-        val limit = if (highRes) 2048 else 384
+    private fun sampleSize(bounds: BitmapFactory.Options, highRes: Boolean = false, maxSize: Int? = null): Int {
+        val limit = maxSize ?: if (highRes) 2048 else 384
         var sample = 1
         while (bounds.outWidth / sample > limit || bounds.outHeight / sample > limit) {
             sample *= 2

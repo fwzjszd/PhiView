@@ -61,6 +61,9 @@ import top.yukonga.miuix.kmp.basic.Text
 /** Fixed width of the exported poster; height is derived from the content. */
 private const val POSTER_WIDTH = 1080
 
+/** Renders at 2× the logical layout so the exported PNG stays sharp when zoomed. */
+private const val POSTER_SCALE = 2
+
 private const val BG_TOP = 0xFF0A0C11.toInt()
 private const val BG_BOTTOM = 0xFF0C0F15.toInt()
 private const val PANEL_FILL = 0xFF0E1219.toInt()
@@ -113,8 +116,13 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
     val avatar = loadAvatar(context, result.avatar)
     val rankArt = loadRankArt(context)
 
-    val bitmap = Bitmap.createBitmap(POSTER_WIDTH, height, Bitmap.Config.ARGB_8888)
+    val bitmap = Bitmap.createBitmap(
+        POSTER_WIDTH * POSTER_SCALE,
+        height * POSTER_SCALE,
+        Bitmap.Config.ARGB_8888,
+    )
     val canvas = Canvas(bitmap)
+    canvas.scale(POSTER_SCALE.toFloat(), POSTER_SCALE.toFloat())
     drawBackground(canvas, height)
     drawHeader(context, canvas, result, avatar, margin)
     drawScoreGrid(
@@ -1180,7 +1188,7 @@ private suspend fun loadCovers(
     records.distinctBy { it.songId }.map { record ->
         async {
             record.songId to withTimeoutOrNull(12_000) {
-                CoverRepository.load(context, record.songId)
+                CoverRepository.loadForPoster(context, record.songId)
             }
         }
     }.awaitAll().toMap()
