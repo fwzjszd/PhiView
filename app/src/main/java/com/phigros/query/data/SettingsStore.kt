@@ -108,6 +108,13 @@ class SettingsStore(context: Context) {
             prefs.edit().putString(KEY_RKS_HISTORY, text).apply()
         }
 
+    /** Release tag the user chose to ignore for the automatic update prompt. */
+    var ignoredUpdateTag: String
+        get() = prefs.getString(KEY_IGNORED_UPDATE, "").orEmpty()
+        set(value) {
+            prefs.edit().putString(KEY_IGNORED_UPDATE, value).apply()
+        }
+
     /** Tuning values for one glass group (thumb / track / button). */
     fun glassSpecOf(group: String): String = prefs.getString("glass_spec_$group", "").orEmpty()
 
@@ -137,6 +144,7 @@ class SettingsStore(context: Context) {
         private const val KEY_GLASS_DISABLED_MASK = "glass_disabled_mask"
         private const val KEY_AGREEMENT = "agreement_accepted"
         private const val KEY_RKS_HISTORY = "rks_history"
+        private const val KEY_IGNORED_UPDATE = "ignored_update_tag"
         private const val MAX_RKS_POINTS = 500
     }
 }

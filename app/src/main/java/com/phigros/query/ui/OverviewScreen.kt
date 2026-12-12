@@ -200,15 +200,15 @@ fun OverviewScreen(
                                             val bitmap = withContext(Dispatchers.Default) {
                                                 renderSharePoster(context, result)
                                             }
-                                            val file = withContext(Dispatchers.IO) {
-                                                saveSharePoster(context, bitmap, result.playerName)
+                                            val where = withContext(Dispatchers.IO) {
+                                                savePosterToGallery(context, bitmap, result.playerName)
                                             }
                                             bitmap.recycle()
-                                            shareSharePoster(context, file)
+                                            showToast(context, "分享图已保存：$where")
                                         } catch (t: Throwable) {
                                             showToast(
                                                 context,
-                                                "生成分享图失败：${t.message ?: "未知错误"}",
+                                                "保存分享图失败：${t.message ?: "未知错误"}",
                                             )
                                         } finally {
                                             exporting = false

@@ -144,8 +144,8 @@ fun UpdateDialog(viewModel: AppViewModel) {
                                 progress = null,
                                 primaryLabel = "下载更新",
                                 primaryAction = viewModel::downloadUpdate,
-                                secondaryLabel = "稍后",
-                                secondaryAction = viewModel::dismissUpdate,
+                                secondaryLabel = "忽略更新",
+                                secondaryAction = viewModel::ignoreUpdate,
                                 onClose = viewModel::dismissUpdate,
                             )
                         }

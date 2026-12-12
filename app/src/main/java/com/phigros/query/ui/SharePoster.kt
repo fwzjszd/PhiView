@@ -1,7 +1,7 @@
 package com.phigros.query.ui
 
+import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
@@ -12,20 +12,21 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
-import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.text.TextPaint
 import android.text.TextUtils
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.phigros.query.BuildConfig
 import com.phigros.query.R
@@ -153,34 +154,38 @@ internal suspend fun renderSharePoster(context: Context, result: QueryResult): B
     return bitmap
 }
 
-/** Saves the poster into the app cache so it can be handed to a share sheet. */
-internal fun saveSharePoster(context: Context, bitmap: Bitmap, playerName: String): File {
+/** Saves the poster into the system gallery (Pictures/PhiView) and returns its location. */
+internal fun savePosterToGallery(context: Context, bitmap: Bitmap, playerName: String): String {
     val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
     val safeName = playerName.replace(Regex("[^\\p{L}\\p{N}_-]"), "_").ifBlank { "player" }
-    val dir = File(context.cacheDir, "share").apply { mkdirs() }
-    val file = File(dir, "PhiView_B30_${safeName}_$stamp.png")
+    val fileName = "PhiView_B30_${safeName}_$stamp.png"
+
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/PhiView")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: error("无法写入相册")
+        resolver.openOutputStream(uri)?.use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        } ?: error("无法写入相册")
+        values.clear()
+        values.put(MediaStore.Images.Media.IS_PENDING, 0)
+        resolver.update(uri, values, null, null)
+        return "相册/Pictures/PhiView/$fileName"
+    }
+
+    val dir = File(context.getExternalFilesDir(Environment.DIRECTORY_PICTURES), "PhiView")
+    dir.mkdirs()
+    val file = File(dir, fileName)
     FileOutputStream(file).use { out ->
         bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
     }
-    return file
-}
-
-/** Opens the system share sheet with the generated poster. */
-internal fun shareSharePoster(context: Context, file: File) {
-    val uri: Uri = FileProvider.getUriForFile(
-        context,
-        "${context.packageName}.fileprovider",
-        file,
-    )
-    val send = Intent(Intent.ACTION_SEND).apply {
-        type = "image/png"
-        putExtra(Intent.EXTRA_STREAM, uri)
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    val chooser = Intent.createChooser(send, "分享 Best 30 成绩图").apply {
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-    }
-    context.startActivity(chooser)
+    return file.absolutePath
 }
 
 @Composable
@@ -196,14 +201,14 @@ internal fun SharePosterButton(
         colors = ButtonDefaults.buttonColors(color = Color(0xFFE6C56C), contentColor = Color(0xFF16130B)),
     ) {
         Icon(
-            imageVector = Icons.Rounded.Share,
+            imageVector = Icons.Rounded.Download,
             contentDescription = null,
             tint = Color(0xFF16130B),
             modifier = Modifier.size(18.dp),
         )
         Spacer(Modifier.width(6.dp))
         Text(
-            text = if (exporting) "生成中…" else "生成分享图",
+            text = if (exporting) "保存中…" else "保存分享图",
             fontSize = 13.sp,
             color = Color(0xFF16130B),
         )

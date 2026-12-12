@@ -78,6 +78,12 @@ fun AppRoot(viewModel: AppViewModel) {
     }
 
     LaunchedEffect(Unit) {
+        // Give the first frame time to settle, then silently look for updates.
+        kotlinx.coroutines.delay(1_200)
+        viewModel.autoCheckForUpdate()
+    }
+
+    LaunchedEffect(Unit) {
         if (!GlassCapabilities.canRefract && viewModel.settings.glassEnabled) {
             viewModel.setGlassEnabled(false)
         } else if (GlassCapabilities.isLowRam(context) && store.glassSpecOf("thumb").isBlank()) {
@@ -339,5 +345,8 @@ fun AppRoot(viewModel: AppViewModel) {
         }
 
         TapTapLoginDialog(viewModel)
+
+        // Rendered at the root so automatic startup checks can prompt on any page.
+        UpdateDialog(viewModel)
     }
 }

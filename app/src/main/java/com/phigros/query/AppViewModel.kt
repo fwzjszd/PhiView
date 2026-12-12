@@ -310,6 +310,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Silent startup check: only opens the dialog when a newer release exists
+     * and the user has not ignored that exact version.
+     */
+    fun autoCheckForUpdate() {
+        if (updateState !is UpdateState.Hidden) return
+        updateJob?.cancel()
+        updateJob = viewModelScope.launch {
+            val info = try {
+                UpdateChecker.fetchLatest()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                return@launch
+            }
+            if (!UpdateChecker.isNewer(info, BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)) {
+                return@launch
+            }
+            if (info.tag == store.ignoredUpdateTag) return@launch
+            updateState = UpdateState.Available(info)
+        }
+    }
+
+    /** Remembers this release so the startup check stays quiet for it. */
+    fun ignoreUpdate() {
+        val info = (updateState as? UpdateState.Available)?.info
+        if (info != null) store.ignoredUpdateTag = info.tag
+        dismissUpdate()
+    }
+
     fun dismissUpdate() {
         if (updateState is UpdateState.Downloading) {
             updateJob?.cancel()

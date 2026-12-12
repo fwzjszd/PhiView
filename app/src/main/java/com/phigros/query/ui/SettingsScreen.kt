@@ -807,8 +807,6 @@ fun AboutScreen(
             )
         }
     }
-
-    UpdateDialog(viewModel = viewModel)
 }
 
 @Composable
