@@ -150,10 +150,10 @@ private fun ScatterPlot(
     var pan by remember { mutableStateOf(Offset.Zero) }
 
     val xMinRaw = floor(points.minOf { it.difficulty })
-    val xMaxRaw = ceil(points.maxOf { it.difficulty })
-    val xPad = (((xMaxRaw - xMinRaw) * 0.05).coerceAtLeast(0.2))
+    val xPad = (((ceil(points.maxOf { it.difficulty }) - xMinRaw) * 0.05).coerceAtLeast(0.2))
     val xMin = (xMinRaw - xPad).coerceAtLeast(0.0)
-    val xMax = xMaxRaw + xPad
+    // The hardest chart in the game is 18.0, so the axis tops out at 18.5.
+    val xMax = maxOf(18.5, ceil(points.maxOf { it.difficulty }))
     val minAcc = points.minOf { it.accuracy }
     val yMin = when {
         minAcc >= 95.0 -> 95.0
@@ -259,10 +259,6 @@ private fun ScatterPlot(
 
         fun sx(baseX: Float): Float = geo.centerX() + (baseX - geo.centerX()) * zoom + pan.x
         fun sy(baseY: Float): Float = geo.centerY() + (baseY - geo.centerY()) * zoom + pan.y
-        fun invX(screenX: Float): Float =
-            geo.centerX() + (screenX - geo.centerX() - pan.x) / zoom
-        fun invY(screenY: Float): Float =
-            geo.centerY() + (screenY - geo.centerY() - pan.y) / zoom
 
         // Axes stay fixed; only the tick values follow the zoom level.
         val plotLeft = geo.left
@@ -270,8 +266,8 @@ private fun ScatterPlot(
         val plotTop = geo.top
         val plotBottom = geo.top + geo.height
 
-        val visibleXRange = geo.valueXAt(invX(plotRight)) - geo.valueXAt(invX(plotLeft))
-        val visibleYRange = geo.valueYAt(invY(plotTop)) - geo.valueYAt(invY(plotBottom))
+        val visibleXRange = (geo.xMax - geo.xMin) / zoom
+        val visibleYRange = (geo.yMax - geo.yMin) / zoom
         val xStep = if (visibleXRange > 8.0) 2 else 1
         val yStep = niceStep(visibleYRange / 5.0)
         val yDecimals = if (yStep < 1.0) 1 else 0
@@ -285,30 +281,39 @@ private fun ScatterPlot(
         )
 
         clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = plotBottom) {
-            // Horizontal grid.
-            var accTick = ceil(geo.valueYAt(invY(plotBottom)) / yStep) * yStep
-            while (accTick <= geo.valueYAt(invY(plotTop)) + 0.001) {
-                val y = sy(geo.yOf(accTick))
-                drawLine(
-                    color = Color.White.copy(alpha = 0.08f),
-                    start = Offset(plotLeft, y),
-                    end = Offset(plotRight, y),
-                    strokeWidth = 1f,
-                )
-                accTick += yStep
+            // Horizontal grid: ticks anchored to absolute values, so the set never
+            // jumps around while panning.
+            var accIndex = ceil(geo.yMin / yStep).toInt()
+            val accEnd = floor(geo.yMax / yStep).toInt()
+            while (accIndex <= accEnd) {
+                val y = sy(geo.yOf(accIndex * yStep))
+                if (y in plotTop..plotBottom) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.08f),
+                        start = Offset(plotLeft, y),
+                        end = Offset(plotRight, y),
+                        strokeWidth = 1f,
+                    )
+                }
+                accIndex++
             }
 
             // Vertical grid.
-            var diffTick = ceil(geo.valueXAt(invX(plotLeft)) / xStep) * xStep
-            while (diffTick <= geo.valueXAt(invX(plotRight)) + 0.001) {
-                val x = sx(geo.xOf(diffTick))
+            var diffIndex = ceil(geo.xMin / xStep.toDouble()).toInt()
+            val diffEnd = floor(geo.xMax / xStep.toDouble()).toInt()
+            while (diffIndex <= diffEnd) {
+                val x = sx(geo.xOf(diffIndex * xStep.toDouble()))
+                if (x !in plotLeft..plotRight) {
+                    diffIndex++
+                    continue
+                }
                 drawLine(
                     color = Color.White.copy(alpha = 0.05f),
                     start = Offset(x, plotTop),
                     end = Offset(x, plotBottom),
                     strokeWidth = 1f,
                 )
-                diffTick += xStep.toDouble()
+                diffIndex++
             }
 
             // Dashed divider at 15 so the high-difficulty zone stands out.
@@ -404,33 +409,41 @@ private fun ScatterPlot(
         }
 
         // Fixed axis labels: the axes stay put, only the numbers follow the scale.
-        var accLabel = ceil(geo.valueYAt(invY(plotBottom)) / yStep) * yStep
-        while (accLabel <= geo.valueYAt(invY(plotTop)) + 0.001) {
-            val y = sy(geo.yOf(accLabel))
+        // Positions are clamped inside the plot so edge ticks (0 / 100 / 18) stay
+        // fully readable instead of flickering or being cut off at the border.
+        var accLabelIndex = ceil(geo.yMin / yStep).toInt()
+        val accLabelEnd = floor(geo.yMax / yStep).toInt()
+        while (accLabelIndex <= accLabelEnd) {
+            val value = accLabelIndex * yStep
+            val y = sy(geo.yOf(value))
             if (y in plotTop..plotBottom) {
                 paint.textAlign = Paint.Align.RIGHT
                 drawContext.canvas.nativeCanvas.drawText(
-                    String.format(Locale.US, "%.${yDecimals}f", accLabel),
+                    String.format(Locale.US, "%.${yDecimals}f", value),
                     plotLeft - 6.dp.toPx(),
-                    y + labelSize * 0.35f,
+                    y.coerceIn(plotTop + labelSize * 0.45f, plotBottom) + labelSize * 0.35f,
                     paint,
                 )
             }
-            accLabel += yStep
+            accLabelIndex++
         }
-        var diffLabel = ceil(geo.valueXAt(invX(plotLeft)) / xStep) * xStep
-        while (diffLabel <= geo.valueXAt(invX(plotRight)) + 0.001) {
-            val x = sx(geo.xOf(diffLabel))
+        var diffLabelIndex = ceil(geo.xMin / xStep.toDouble()).toInt()
+        val diffLabelEnd = floor(geo.xMax / xStep.toDouble()).toInt()
+        while (diffLabelIndex <= diffLabelEnd) {
+            val value = diffLabelIndex * xStep.toDouble()
+            val x = sx(geo.xOf(value))
             if (x in plotLeft..plotRight) {
+                val text = String.format(Locale.US, "%.0f", value)
                 paint.textAlign = Paint.Align.CENTER
+                val half = paint.measureText(text) / 2f
                 drawContext.canvas.nativeCanvas.drawText(
-                    String.format(Locale.US, "%.0f", diffLabel),
-                    x,
+                    text,
+                    x.coerceIn(plotLeft + half, plotRight - half),
                     plotBottom + labelSize * 1.6f,
                     paint,
                 )
             }
-            diffLabel += xStep.toDouble()
+            diffLabelIndex++
         }
     }
 
@@ -476,12 +489,6 @@ private data class ScatterGeometry(
     fun centerX(): Float = left + width / 2f
 
     fun centerY(): Float = top + height / 2f
-
-    fun valueXAt(baseX: Float): Double =
-        xMin + (baseX - left) / width * (xMax - xMin)
-
-    fun valueYAt(baseY: Float): Double =
-        yMin + (1f - (baseY - top) / height) * (yMax - yMin)
 }
 
 /** Rounds a raw tick interval to a readable 1 / 2 / 5 × 10ⁿ step. */
