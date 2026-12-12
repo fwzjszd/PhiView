@@ -30,10 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -49,6 +51,8 @@ import com.phigros.query.data.ScoreRecord
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import top.yukonga.miuix.kmp.basic.Text
@@ -183,8 +187,9 @@ private fun ScatterPlot(
     /** Keeps the zoomed content covering the plot instead of drifting away. */
     fun clampPan(raw: Offset, scale: Float): Offset {
         if (canvasSize.width == 0 || canvasSize.height == 0) return raw
-        val maxX = (scale - 1f) * canvasSize.width * 0.5f
-        val maxY = (scale - 1f) * canvasSize.height * 0.5f
+        val geo = geometry(canvasSize.width, canvasSize.height)
+        val maxX = (scale - 1f) * geo.width * 0.5f
+        val maxY = (scale - 1f) * geo.height * 0.5f
         return Offset(raw.x.coerceIn(-maxX, maxX), raw.y.coerceIn(-maxY, maxY))
     }
 
@@ -224,7 +229,7 @@ private fun ScatterPlot(
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, panChange, zoomChange, _ ->
                     val previous = zoom
-                    val next = (zoom * zoomChange).coerceIn(1f, 8f)
+                    val next = (zoom * zoomChange).coerceIn(1f, 16f)
                     val geo = geometry(canvasSize.width, canvasSize.height)
                     // Anchor the pinch centroid so zooming feels natural.
                     val anchorX = centroid.x - geo.centerX() - (pan.x + panChange.x)
@@ -254,59 +259,59 @@ private fun ScatterPlot(
 
         fun sx(baseX: Float): Float = geo.centerX() + (baseX - geo.centerX()) * zoom + pan.x
         fun sy(baseY: Float): Float = geo.centerY() + (baseY - geo.centerY()) * zoom + pan.y
+        fun invX(screenX: Float): Float =
+            geo.centerX() + (screenX - geo.centerX() - pan.x) / zoom
+        fun invY(screenY: Float): Float =
+            geo.centerY() + (screenY - geo.centerY() - pan.y) / zoom
 
-        val plotLeft = sx(geo.left)
-        val plotRight = sx(geo.left + geo.width)
-        val plotTop = sy(geo.top)
-        val plotBottom = sy(geo.top + geo.height)
+        // Axes stay fixed; only the tick values follow the zoom level.
+        val plotLeft = geo.left
+        val plotRight = geo.left + geo.width
+        val plotTop = geo.top
+        val plotBottom = geo.top + geo.height
 
-        // Horizontal grid + accuracy labels.
-        var accTick = ceil(yMin / 5.0) * 5.0
-        while (accTick <= yMax + 0.01) {
-            val y = sy(geo.yOf(accTick))
-            if (y in plotTop..plotBottom) {
+        val visibleXRange = geo.valueXAt(invX(plotRight)) - geo.valueXAt(invX(plotLeft))
+        val visibleYRange = geo.valueYAt(invY(plotTop)) - geo.valueYAt(invY(plotBottom))
+        val xStep = if (visibleXRange > 8.0) 2 else 1
+        val yStep = niceStep(visibleYRange / 5.0)
+        val yDecimals = if (yStep < 1.0) 1 else 0
+
+        // A visible fixed frame so zoomed content never bleeds into the card.
+        drawRect(
+            color = Color.White.copy(alpha = 0.10f),
+            topLeft = Offset(plotLeft, plotTop),
+            size = Size(geo.width, geo.height),
+            style = Stroke(width = 1.dp.toPx()),
+        )
+
+        clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = plotBottom) {
+            // Horizontal grid.
+            var accTick = ceil(geo.valueYAt(invY(plotBottom)) / yStep) * yStep
+            while (accTick <= geo.valueYAt(invY(plotTop)) + 0.001) {
+                val y = sy(geo.yOf(accTick))
                 drawLine(
                     color = Color.White.copy(alpha = 0.08f),
                     start = Offset(plotLeft, y),
                     end = Offset(plotRight, y),
                     strokeWidth = 1f,
                 )
-                paint.textAlign = Paint.Align.RIGHT
-                drawContext.canvas.nativeCanvas.drawText(
-                    String.format(Locale.US, "%.0f", accTick),
-                    plotLeft - 6.dp.toPx(),
-                    y + labelSize * 0.35f,
-                    paint,
-                )
+                accTick += yStep
             }
-            accTick += 5.0
-        }
 
-        // Vertical grid + constant labels.
-        val step = if (xMaxRaw - xMinRaw <= 8) 1 else 2
-        var diffTick = xMinRaw
-        while (diffTick <= xMaxRaw) {
-            val x = sx(geo.xOf(diffTick))
-            if (x in plotLeft..plotRight) {
+            // Vertical grid.
+            var diffTick = ceil(geo.valueXAt(invX(plotLeft)) / xStep) * xStep
+            while (diffTick <= geo.valueXAt(invX(plotRight)) + 0.001) {
+                val x = sx(geo.xOf(diffTick))
                 drawLine(
                     color = Color.White.copy(alpha = 0.05f),
                     start = Offset(x, plotTop),
                     end = Offset(x, plotBottom),
                     strokeWidth = 1f,
                 )
-                paint.textAlign = Paint.Align.CENTER
-                drawContext.canvas.nativeCanvas.drawText(
-                    String.format(Locale.US, "%.0f", diffTick),
-                    x,
-                    plotBottom + labelSize * 1.6f,
-                    paint,
-                )
+                diffTick += xStep.toDouble()
             }
-            diffTick += step.toDouble()
-        }
 
-        // Dashed divider at 15 so the high-difficulty zone stands out.
-        if (HIGH_DIFF in xMin..xMax) {
+            // Dashed divider at 15 so the high-difficulty zone stands out.
             val lineX = sx(geo.xOf(HIGH_DIFF))
             if (lineX in plotLeft..plotRight) {
                 drawLine(
@@ -319,47 +324,51 @@ private fun ScatterPlot(
                     ),
                 )
             }
-        }
 
-        // Points, plus song names once the chart is zoomed past 400%.
-        points.forEach { record ->
-            val center = Offset(
-                sx(geo.xOf(record.difficulty)),
-                sy(geo.yOf(record.accuracy)),
-            )
-            val visible = center.x in plotLeft..plotRight && center.y in plotTop..plotBottom
-            if (!visible) return@forEach
-            val isHighHigh = record.difficulty >= HIGH_DIFF && record.accuracy >= HIGH_ACC
-            drawCircle(
-                color = difficultyBadgeColor(record.rank).copy(alpha = 0.88f),
-                radius = pointRadius,
-                center = center,
-            )
-            if (isHighHigh) {
+            // Points, plus song names once the chart is zoomed past 600%.
+            points.forEach { record ->
+                val center = Offset(
+                    sx(geo.xOf(record.difficulty)),
+                    sy(geo.yOf(record.accuracy)),
+                )
+                val visible = center.x in plotLeft..plotRight && center.y in plotTop..plotBottom
+                if (!visible) return@forEach
+                val isHighHigh = record.difficulty >= HIGH_DIFF && record.accuracy >= HIGH_ACC
                 drawCircle(
-                    color = ScatterGold,
-                    radius = pointRing,
+                    color = difficultyBadgeColor(record.rank).copy(alpha = 0.88f),
+                    radius = pointRadius,
                     center = center,
-                    style = Stroke(width = 1.4.dp.toPx()),
                 )
+                if (isHighHigh) {
+                    drawCircle(
+                        color = ScatterGold,
+                        radius = pointRing,
+                        center = center,
+                        style = Stroke(width = 1.4.dp.toPx()),
+                    )
+                }
+                if (zoom >= 6f) {
+                    val label = TextUtils.ellipsize(
+                        record.songName,
+                        namePaint,
+                        108.dp.toPx(),
+                        TextUtils.TruncateAt.END,
+                    ).toString()
+                    val aboveY = center.y - pointRadius - 3.dp.toPx()
+                    namePaint.textAlign = Paint.Align.CENTER
+                    drawContext.canvas.nativeCanvas.drawText(
+                        label,
+                        center.x,
+                        if (aboveY > plotTop) {
+                            aboveY
+                        } else {
+                            center.y + pointRadius + 3.dp.toPx() + namePaint.textSize
+                        },
+                        namePaint,
+                    )
+                }
             }
-            if (zoom > 4f) {
-                val label = TextUtils.ellipsize(
-                    record.songName,
-                    namePaint,
-                    108.dp.toPx(),
-                    TextUtils.TruncateAt.END,
-                ).toString()
-                val aboveY = center.y - pointRadius - 3.dp.toPx()
-                namePaint.textAlign = Paint.Align.CENTER
-                drawContext.canvas.nativeCanvas.drawText(
-                    label,
-                    center.x,
-                    if (aboveY > plotTop) aboveY else center.y + pointRadius + 3.dp.toPx() + namePaint.textSize,
-                    namePaint,
-                )
-            }
-        }
+
 
         // Selected point: white ring plus crosshair.
         selected?.let { record ->
@@ -391,6 +400,37 @@ private fun ScatterPlot(
                 center = center,
                 style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
             )
+        }
+        }
+
+        // Fixed axis labels: the axes stay put, only the numbers follow the scale.
+        var accLabel = ceil(geo.valueYAt(invY(plotBottom)) / yStep) * yStep
+        while (accLabel <= geo.valueYAt(invY(plotTop)) + 0.001) {
+            val y = sy(geo.yOf(accLabel))
+            if (y in plotTop..plotBottom) {
+                paint.textAlign = Paint.Align.RIGHT
+                drawContext.canvas.nativeCanvas.drawText(
+                    String.format(Locale.US, "%.${yDecimals}f", accLabel),
+                    plotLeft - 6.dp.toPx(),
+                    y + labelSize * 0.35f,
+                    paint,
+                )
+            }
+            accLabel += yStep
+        }
+        var diffLabel = ceil(geo.valueXAt(invX(plotLeft)) / xStep) * xStep
+        while (diffLabel <= geo.valueXAt(invX(plotRight)) + 0.001) {
+            val x = sx(geo.xOf(diffLabel))
+            if (x in plotLeft..plotRight) {
+                paint.textAlign = Paint.Align.CENTER
+                drawContext.canvas.nativeCanvas.drawText(
+                    String.format(Locale.US, "%.0f", diffLabel),
+                    x,
+                    plotBottom + labelSize * 1.6f,
+                    paint,
+                )
+            }
+            diffLabel += xStep.toDouble()
         }
     }
 
@@ -436,6 +476,27 @@ private data class ScatterGeometry(
     fun centerX(): Float = left + width / 2f
 
     fun centerY(): Float = top + height / 2f
+
+    fun valueXAt(baseX: Float): Double =
+        xMin + (baseX - left) / width * (xMax - xMin)
+
+    fun valueYAt(baseY: Float): Double =
+        yMin + (1f - (baseY - top) / height) * (yMax - yMin)
+}
+
+/** Rounds a raw tick interval to a readable 1 / 2 / 5 × 10ⁿ step. */
+private fun niceStep(raw: Double): Double {
+    if (raw <= 0.0) return 1.0
+    val exponent = floor(log10(raw))
+    val base = 10.0.pow(exponent)
+    val fraction = raw / base
+    val nice = when {
+        fraction <= 1.0 -> 1.0
+        fraction <= 2.0 -> 2.0
+        fraction <= 5.0 -> 5.0
+        else -> 10.0
+    }
+    return nice * base
 }
 
 @Composable
