@@ -1,10 +1,13 @@
 package com.phigros.query.ui
 
 import android.graphics.Paint
+import android.text.TextPaint
+import android.text.TextUtils
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,12 +22,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
@@ -44,6 +49,7 @@ import com.phigros.query.data.ScoreRecord
 import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -134,7 +140,10 @@ private fun ScatterPlot(
 ) {
     val density = LocalDensity.current
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val onSurfaceColor = MiuixTheme.colorScheme.onSurface
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    var zoom by remember { mutableFloatStateOf(1f) }
+    var pan by remember { mutableStateOf(Offset.Zero) }
 
     val xMinRaw = floor(points.minOf { it.difficulty })
     val xMaxRaw = ceil(points.maxOf { it.difficulty })
@@ -158,6 +167,7 @@ private fun ScatterPlot(
     val tapRadius = with(density) { 22.dp.toPx() }
     val labelSize = with(density) { 9.sp.toPx() }
     val textColor = secondary.toArgb()
+    val nameColor = onSurfaceColor.toArgb()
 
     fun geometry(width: Int, height: Int) = ScatterGeometry(
         left = leftPx,
@@ -170,26 +180,62 @@ private fun ScatterPlot(
         yMax = yMax,
     )
 
+    /** Keeps the zoomed content covering the plot instead of drifting away. */
+    fun clampPan(raw: Offset, scale: Float): Offset {
+        if (canvasSize.width == 0 || canvasSize.height == 0) return raw
+        val maxX = (scale - 1f) * canvasSize.width * 0.5f
+        val maxY = (scale - 1f) * canvasSize.height * 0.5f
+        return Offset(raw.x.coerceIn(-maxX, maxX), raw.y.coerceIn(-maxY, maxY))
+    }
+
+    Column {
     Canvas(
         modifier = Modifier
             .fillMaxWidth()
             .height(210.dp)
             .onSizeChanged { canvasSize = it }
             .pointerInput(points, xMin, xMax, yMin) {
-                detectTapGestures { offset ->
-                    val geo = geometry(canvasSize.width, canvasSize.height)
-                    var nearest: ScoreRecord? = null
-                    var nearestDistance = Float.MAX_VALUE
-                    points.forEach { record ->
-                        val dx = geo.xOf(record.difficulty) - offset.x
-                        val dy = geo.yOf(record.accuracy) - offset.y
-                        val distance = sqrt(dx * dx + dy * dy)
-                        if (distance < nearestDistance) {
-                            nearestDistance = distance
-                            nearest = record
+                detectTapGestures(
+                    onDoubleTap = {
+                        zoom = 1f
+                        pan = Offset.Zero
+                        onSelect(null)
+                    },
+                    onTap = { offset ->
+                        val geo = geometry(canvasSize.width, canvasSize.height)
+                        val baseX = geo.centerX() + (offset.x - geo.centerX() - pan.x) / zoom
+                        val baseY = geo.centerY() + (offset.y - geo.centerY() - pan.y) / zoom
+                        var nearest: ScoreRecord? = null
+                        var nearestDistance = Float.MAX_VALUE
+                        points.forEach { record ->
+                            val dx = geo.xOf(record.difficulty) - baseX
+                            val dy = geo.yOf(record.accuracy) - baseY
+                            val distance = sqrt(dx * dx + dy * dy)
+                            if (distance < nearestDistance) {
+                                nearestDistance = distance
+                                nearest = record
+                            }
                         }
-                    }
-                    onSelect(if (nearestDistance <= tapRadius) nearest else null)
+                        val threshold = tapRadius / zoom
+                        onSelect(if (nearestDistance <= threshold) nearest else null)
+                    },
+                )
+            }
+            .pointerInput(Unit) {
+                detectTransformGestures { centroid, panChange, zoomChange, _ ->
+                    val previous = zoom
+                    val next = (zoom * zoomChange).coerceIn(1f, 8f)
+                    val geo = geometry(canvasSize.width, canvasSize.height)
+                    // Anchor the pinch centroid so zooming feels natural.
+                    val anchorX = centroid.x - geo.centerX() - (pan.x + panChange.x)
+                    val anchorY = centroid.y - geo.centerY() - (pan.y + panChange.y)
+                    val ratio = next / previous
+                    val nextPan = Offset(
+                        centroid.x - geo.centerX() - anchorX * ratio,
+                        centroid.y - geo.centerY() - anchorY * ratio,
+                    )
+                    zoom = next
+                    pan = clampPan(nextPan, next)
                 }
             },
     ) {
@@ -198,24 +244,41 @@ private fun ScatterPlot(
             textSize = labelSize
             color = textColor
         }
+        val namePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            textSize = 9.sp.toPx()
+            color = nameColor
+        }
+        val scaleFactor = (1f + (zoom - 1f) * 0.16f).coerceAtMost(2.2f)
+        val pointRadius = dotRadius * scaleFactor
+        val pointRing = ringRadius * scaleFactor
+
+        fun sx(baseX: Float): Float = geo.centerX() + (baseX - geo.centerX()) * zoom + pan.x
+        fun sy(baseY: Float): Float = geo.centerY() + (baseY - geo.centerY()) * zoom + pan.y
+
+        val plotLeft = sx(geo.left)
+        val plotRight = sx(geo.left + geo.width)
+        val plotTop = sy(geo.top)
+        val plotBottom = sy(geo.top + geo.height)
 
         // Horizontal grid + accuracy labels.
         var accTick = ceil(yMin / 5.0) * 5.0
         while (accTick <= yMax + 0.01) {
-            val y = geo.yOf(accTick)
-            drawLine(
-                color = Color.White.copy(alpha = 0.08f),
-                start = androidx.compose.ui.geometry.Offset(geo.left, y),
-                end = androidx.compose.ui.geometry.Offset(geo.left + geo.width, y),
-                strokeWidth = 1f,
-            )
-            paint.textAlign = Paint.Align.RIGHT
-            drawContext.canvas.nativeCanvas.drawText(
-                String.format(Locale.US, "%.0f", accTick),
-                geo.left - 6.dp.toPx(),
-                y + labelSize * 0.35f,
-                paint,
-            )
+            val y = sy(geo.yOf(accTick))
+            if (y in plotTop..plotBottom) {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.08f),
+                    start = Offset(plotLeft, y),
+                    end = Offset(plotRight, y),
+                    strokeWidth = 1f,
+                )
+                paint.textAlign = Paint.Align.RIGHT
+                drawContext.canvas.nativeCanvas.drawText(
+                    String.format(Locale.US, "%.0f", accTick),
+                    plotLeft - 6.dp.toPx(),
+                    y + labelSize * 0.35f,
+                    paint,
+                )
+            }
             accTick += 5.0
         }
 
@@ -223,69 +286,91 @@ private fun ScatterPlot(
         val step = if (xMaxRaw - xMinRaw <= 8) 1 else 2
         var diffTick = xMinRaw
         while (diffTick <= xMaxRaw) {
-            val x = geo.xOf(diffTick)
-            drawLine(
-                color = Color.White.copy(alpha = 0.05f),
-                start = androidx.compose.ui.geometry.Offset(x, geo.top),
-                end = androidx.compose.ui.geometry.Offset(x, geo.top + geo.height),
-                strokeWidth = 1f,
-            )
-            paint.textAlign = Paint.Align.CENTER
-            drawContext.canvas.nativeCanvas.drawText(
-                String.format(Locale.US, "%.0f", diffTick),
-                x,
-                geo.top + geo.height + labelSize * 1.6f,
-                paint,
-            )
+            val x = sx(geo.xOf(diffTick))
+            if (x in plotLeft..plotRight) {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.05f),
+                    start = Offset(x, plotTop),
+                    end = Offset(x, plotBottom),
+                    strokeWidth = 1f,
+                )
+                paint.textAlign = Paint.Align.CENTER
+                drawContext.canvas.nativeCanvas.drawText(
+                    String.format(Locale.US, "%.0f", diffTick),
+                    x,
+                    plotBottom + labelSize * 1.6f,
+                    paint,
+                )
+            }
             diffTick += step.toDouble()
         }
 
         // Dashed divider at 15 so the high-difficulty zone stands out.
         if (HIGH_DIFF in xMin..xMax) {
-            val lineX = geo.xOf(HIGH_DIFF)
-            drawLine(
-                color = ScatterGold.copy(alpha = 0.35f),
-                start = androidx.compose.ui.geometry.Offset(lineX, geo.top),
-                end = androidx.compose.ui.geometry.Offset(lineX, geo.top + geo.height),
-                strokeWidth = 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(
-                    floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
-                ),
-            )
+            val lineX = sx(geo.xOf(HIGH_DIFF))
+            if (lineX in plotLeft..plotRight) {
+                drawLine(
+                    color = ScatterGold.copy(alpha = 0.35f),
+                    start = Offset(lineX, plotTop),
+                    end = Offset(lineX, plotBottom),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(
+                        floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                    ),
+                )
+            }
         }
 
-        // Points.
+        // Points, plus song names once the chart is zoomed past 400%.
         points.forEach { record ->
-            val center = androidx.compose.ui.geometry.Offset(
-                geo.xOf(record.difficulty),
-                geo.yOf(record.accuracy),
+            val center = Offset(
+                sx(geo.xOf(record.difficulty)),
+                sy(geo.yOf(record.accuracy)),
             )
+            val visible = center.x in plotLeft..plotRight && center.y in plotTop..plotBottom
+            if (!visible) return@forEach
             val isHighHigh = record.difficulty >= HIGH_DIFF && record.accuracy >= HIGH_ACC
             drawCircle(
                 color = difficultyBadgeColor(record.rank).copy(alpha = 0.88f),
-                radius = dotRadius,
+                radius = pointRadius,
                 center = center,
             )
             if (isHighHigh) {
                 drawCircle(
                     color = ScatterGold,
-                    radius = ringRadius,
+                    radius = pointRing,
                     center = center,
                     style = Stroke(width = 1.4.dp.toPx()),
+                )
+            }
+            if (zoom > 4f) {
+                val label = TextUtils.ellipsize(
+                    record.songName,
+                    namePaint,
+                    108.dp.toPx(),
+                    TextUtils.TruncateAt.END,
+                ).toString()
+                val aboveY = center.y - pointRadius - 3.dp.toPx()
+                namePaint.textAlign = Paint.Align.CENTER
+                drawContext.canvas.nativeCanvas.drawText(
+                    label,
+                    center.x,
+                    if (aboveY > plotTop) aboveY else center.y + pointRadius + 3.dp.toPx() + namePaint.textSize,
+                    namePaint,
                 )
             }
         }
 
         // Selected point: white ring plus crosshair.
         selected?.let { record ->
-            val center = androidx.compose.ui.geometry.Offset(
-                geo.xOf(record.difficulty),
-                geo.yOf(record.accuracy),
+            val center = Offset(
+                sx(geo.xOf(record.difficulty)),
+                sy(geo.yOf(record.accuracy)),
             )
             drawLine(
                 color = Color.White.copy(alpha = 0.35f),
-                start = androidx.compose.ui.geometry.Offset(geo.left, center.y),
-                end = androidx.compose.ui.geometry.Offset(geo.left + geo.width, center.y),
+                start = Offset(plotLeft, center.y),
+                end = Offset(plotRight, center.y),
                 strokeWidth = 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(
                     floatArrayOf(3.dp.toPx(), 3.dp.toPx()),
@@ -293,8 +378,8 @@ private fun ScatterPlot(
             )
             drawLine(
                 color = Color.White.copy(alpha = 0.35f),
-                start = androidx.compose.ui.geometry.Offset(center.x, geo.top),
-                end = androidx.compose.ui.geometry.Offset(center.x, geo.top + geo.height),
+                start = Offset(center.x, plotTop),
+                end = Offset(center.x, plotBottom),
                 strokeWidth = 1.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(
                     floatArrayOf(3.dp.toPx(), 3.dp.toPx()),
@@ -302,9 +387,27 @@ private fun ScatterPlot(
             )
             drawCircle(
                 color = Color.White,
-                radius = ringRadius + 1.dp.toPx(),
+                radius = pointRing + 1.dp.toPx(),
                 center = center,
                 style = Stroke(width = 1.6.dp.toPx(), cap = StrokeCap.Round),
+            )
+        }
+    }
+
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                if (zoom > 1f) "双指拖动 · 双击复位" else "双指缩放查看细节",
+                fontSize = 10.sp,
+                color = secondary,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                "${(zoom * 100).roundToInt()}%",
+                fontSize = 10.sp,
+                color = secondary,
             )
         }
     }
@@ -329,6 +432,10 @@ private data class ScatterGeometry(
 
     fun yOf(value: Double): Float =
         top + (1f - ((value - yMin) / (yMax - yMin)).toFloat()) * height
+
+    fun centerX(): Float = left + width / 2f
+
+    fun centerY(): Float = top + height / 2f
 }
 
 @Composable
