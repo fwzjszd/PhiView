@@ -268,11 +268,15 @@ object ScoreAnalyzer {
             }
             collectible >= 3 && collectible >= pushable -> {
                 title = "进入收歌期"
-                detail = "可收歌 $collectibleTotal 张 ≥ 可推分 $pushable 张。这些谱面已在 99.85% 以上，" +
-                    "优先收掉尚未 PHI 的曲目，比继续开高难更划算。"
+                detail = if (phi > 0) {
+                    "可收歌 $collectibleTotal 张，其中还有 $collectible 张未 PHI；" +
+                        "优先收掉它们，比继续开高难更划算。"
+                } else {
+                    "可收歌 $collectibleTotal 张，优先收掉并填入 PHI，比继续开高难更划算。"
+                }
                 tone = AdviceTone.POSITIVE
             }
-            pushable >= collectible && collectible >= overreach && share <= 0.15 -> {
+            pushable >= collectibleTotal && collectibleTotal >= overreach && share <= 0.15 -> {
                 title = "分布健康"
                 detail = "可推分 $pushable 张 > 可收歌 $collectibleTotal 张 > 越级 $overreach 张，符合健康分布。" +
                     "保持现有难度，逐张把 99% 推向 99.5%。"

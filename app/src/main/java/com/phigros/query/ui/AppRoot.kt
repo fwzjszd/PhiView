@@ -203,7 +203,6 @@ fun AppRoot(viewModel: AppViewModel) {
                                 liquidGlass = liquidGlass,
                                 hasBackground = hasBackground,
                                 backdrop = backdrop,
-                                onOpenSearch = { openRootPage(AppPage.SEARCH) },
                             )
                         }
                         RootTab.ANALYSIS -> CompositionLocalProvider(
@@ -224,6 +223,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                 liquidGlass = liquidGlass,
                                 hasBackground = hasBackground,
                                 backdrop = backdrop,
+                                onOpenSearch = { openRootPage(AppPage.SEARCH) },
                                 onOpenRandomDraw = { openRootPage(AppPage.RANDOM_DRAW) },
                                 onOpenPushSimulator = { openRootPage(AppPage.PUSH_SIMULATOR) },
                             )

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -97,6 +98,7 @@ fun ToolsScreen(
     liquidGlass: Boolean,
     hasBackground: Boolean,
     backdrop: Backdrop,
+    onOpenSearch: () -> Unit,
     onOpenRandomDraw: () -> Unit,
     onOpenPushSimulator: () -> Unit,
 ) {
@@ -136,6 +138,18 @@ fun ToolsScreen(
                     fontWeight = FontWeight.Medium,
                     color = secondary,
                     modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                )
+            }
+            item {
+                ToolEntryRow(
+                    icon = Icons.Rounded.Search,
+                    title = "曲目查询",
+                    subtitle = "按曲名、曲师或标签搜索曲目并查看详情",
+                    accent = StateAccent,
+                    onClick = onOpenSearch,
+                    liquidGlass = liquidGlass,
+                    hasBackground = hasBackground,
+                    backdrop = backdrop,
                 )
             }
             item {
