@@ -84,6 +84,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private var updateJob: Job? = null
 
     init {
+        viewModelScope.launch(Dispatchers.IO) {
+            UpdateChecker.clearInstalledDownloads(getApplication())
+        }
         if (settings.autoQuery && settings.sessionToken.isNotBlank()) {
             query()
         }

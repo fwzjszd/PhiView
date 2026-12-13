@@ -194,6 +194,35 @@ object UpdateChecker {
         context.startActivity(intent)
     }
 
+    /**
+     * Deletes cached installers that are already installed or unusable, so a
+     * successful update does not leave the old APK occupying storage. Called on
+     * every launch: right after an update the running versionCode matches the
+     * downloaded package, which makes it eligible for removal.
+     */
+    @Suppress("DEPRECATION")
+    fun clearInstalledDownloads(context: Context) {
+        val dir = File(context.cacheDir, "updates")
+        val files = dir.listFiles() ?: return
+        val pm = context.packageManager
+        val currentCode = runCatching {
+            pm.getPackageInfo(context.packageName, 0).versionCode
+        }.getOrNull() ?: return
+        files.forEach { file ->
+            if (file.isDirectory) return@forEach
+            if (file.name.endsWith(".part", ignoreCase = true)) {
+                file.delete()
+                return@forEach
+            }
+            val apkCode = runCatching {
+                pm.getPackageArchiveInfo(file.absolutePath, 0)?.versionCode
+            }.getOrNull()
+            if (apkCode == null || apkCode <= currentCode) {
+                file.delete()
+            }
+        }
+    }
+
     private fun openConnection(url: String): HttpURLConnection =
         (URL(url).openConnection() as HttpURLConnection).apply {
             connectTimeout = 15_000
