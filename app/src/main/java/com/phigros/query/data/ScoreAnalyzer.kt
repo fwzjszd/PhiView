@@ -24,6 +24,24 @@ data class PushCandidate(
     val potentialGain: Double,
 )
 
+data class AccBand(
+    val name: String,
+    val range: String,
+    val count: Int,
+)
+
+/** ACC based pacing diagnosis for the 30 B30 slots. */
+data class B30Diagnosis(
+    val pushableCount: Int,
+    val collectibleCount: Int,
+    val overreachCount: Int,
+    val bands: List<AccBand>,
+    val verdictTitle: String,
+    val verdictDetail: String,
+    val tone: AdviceTone,
+    val tips: List<String>,
+)
+
 data class GradeInfo(
     val grade: String,
     val label: String,
@@ -39,6 +57,7 @@ data class ScoreAnalysisReport(
     val buckets: List<DifficultyBucket>,
     val advices: List<ScoreAdvice>,
     val pushCandidates: List<PushCandidate>,
+    val diagnosis: B30Diagnosis,
 )
 
 /** Local, rule based score analysis derived from the parsed save. */
@@ -160,6 +179,7 @@ object ScoreAnalyzer {
             buckets = bucketsOf(charts),
             advices = advices,
             pushCandidates = pushCandidates,
+            diagnosis = diagnose(charts, averageAccuracy, result.allRecords),
         )
     }
 
@@ -197,6 +217,112 @@ object ScoreAnalyzer {
                 count = charts.count { it.difficulty > 0.0 && it.difficulty >= range.first && it.difficulty < range.second },
             )
         }
+    }
+
+    /**
+     * ACC based pacing rules:
+     * <98.5% is out of reach, 98.5–99.5% builds stamina, 99.5–99.85% refines accuracy,
+     * and >=99.85% is ready to be collected as PHI.
+     */
+    private fun diagnose(
+        charts: List<ScoreRecord>,
+        averageAccuracy: Double,
+        allRecords: List<ScoreRecord>,
+    ): B30Diagnosis {
+        if (charts.isEmpty()) {
+            return B30Diagnosis(
+                pushableCount = 0,
+                collectibleCount = 0,
+                overreachCount = 0,
+                bands = emptyList(),
+                verdictTitle = "数据不足",
+                verdictDetail = "还没有可用于分析的 Best 30 谱面。",
+                tone = AdviceTone.INFO,
+                tips = emptyList(),
+            )
+        }
+        val overreach = charts.count { !it.isPhi && it.accuracy < 98.5 }
+        val practice = charts.count { !it.isPhi && it.accuracy >= 98.5 && it.accuracy < 99.5 }
+        val refine = charts.count { !it.isPhi && it.accuracy >= 99.5 && it.accuracy < 99.7 }
+        val nearPhi = charts.count { !it.isPhi && it.accuracy >= 99.7 && it.accuracy < 99.85 }
+        val collectible = charts.count { !it.isPhi && it.accuracy >= 99.85 }
+        val phi = charts.count { it.isPhi }
+        val pushable = practice + refine + nearPhi
+        val share = overreach.toDouble() / charts.size
+        val scored = charts.filter { it.difficulty > 0.0 }
+        val avgDifficulty = if (scored.isEmpty()) 0.0 else scored.sumOf { it.difficulty } / scored.size
+        val playerMax = allRecords.maxOfOrNull { it.difficulty } ?: avgDifficulty
+
+        val title: String
+        val detail: String
+        val tone: AdviceTone
+        when {
+            overreach >= 5 && (overreach > pushable || share >= 0.25) -> {
+                title = "越级偏多，先稳住准度"
+                detail = "B30 中有 $overreach 张低于 98.5%（${percent(share)}），尚未进入能力范围；" +
+                    "可推分 $pushable 张、可收歌 $collectible 张。建议先降 0.3–0.6 定数，把 ACC 稳定到 99% 以上。"
+                tone = AdviceTone.WARNING
+            }
+            collectible >= 3 && collectible >= pushable -> {
+                title = "进入收歌期"
+                detail = "可收歌 $collectible 张 ≥ 可推分 $pushable 张。这些谱面已在 99.85% 以上，" +
+                    "优先收掉并填入 PHI，比继续开高难更划算。"
+                tone = AdviceTone.POSITIVE
+            }
+            pushable >= collectible && collectible >= overreach && share <= 0.15 -> {
+                title = "分布健康"
+                detail = "可推分 $pushable 张 > 可收歌 $collectible 张 > 越级 $overreach 张，符合健康分布。" +
+                    "保持现有难度，逐张把 99% 推向 99.5%。"
+                tone = AdviceTone.POSITIVE
+            }
+            else -> {
+                title = "稳步推分"
+                detail = "可推分 $pushable 张、可收歌 $collectible 张、越级 $overreach 张。" +
+                    "继续在能力范围内推准度，少量引入略高定数的新曲。"
+                tone = AdviceTone.INFO
+            }
+        }
+
+        val tips = buildList {
+            if (practice >= 5) {
+                add("98.5–99.5% 有 $practice 张，适合作为底力练习，暂时不要继续加难度。")
+            }
+            if (overreach >= 5) {
+                add("越级曲 $overreach 张，继续硬推收益很低；先回到低 0.3–0.6 定数巩固读谱。")
+            }
+            if (collectible >= 3) {
+                add("有 $collectible 张 ACC ≥ 99.85% 但未 PHI，优先考虑收歌。")
+            }
+            if (phi > 0) {
+                add("B30 中已有 $phi 张 PHI，注意保分，不必反复重打。")
+            }
+            if (averageAccuracy >= 99.2 && overreach <= 3 && avgDifficulty > 0 && avgDifficulty <= playerMax - 0.4) {
+                add(
+                    "可以适当提升难度：B30 平均定数 ${fmt2(avgDifficulty)}，已打过最高 ${fmt2(playerMax)} 级，" +
+                        "准度稳定，建议向上尝试 0.3–0.5。",
+                )
+            }
+            if (averageAccuracy > 0.0 && averageAccuracy < 98.5) {
+                add("整体平均 ACC ${fmt2(averageAccuracy)}%，仍低于越级线，暂不建议提升难度。")
+            }
+        }
+
+        return B30Diagnosis(
+            pushableCount = pushable,
+            collectibleCount = collectible,
+            overreachCount = overreach,
+            bands = listOf(
+                AccBand("越级", "<98.5%", overreach),
+                AccBand("练底力", "98.5–99.5%", practice),
+                AccBand("推准度", "99.5–99.7%", refine),
+                AccBand("冲收歌", "99.7–99.85%", nearPhi),
+                AccBand("可收歌", "≥99.85%", collectible + phi),
+            ),
+            verdictTitle = title,
+            verdictDetail = detail,
+            tone = tone,
+            tips = tips,
+        )
     }
 
     private fun fmt2(value: Double) = String.format(Locale.US, "%.2f", value)

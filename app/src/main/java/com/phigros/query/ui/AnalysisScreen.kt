@@ -98,6 +98,7 @@ fun AnalysisScreen(
                 item { SummaryCard(result, report, liquidGlass, hasBackground, backdrop) }
                 item { DifficultyCard(report, liquidGlass, hasBackground, backdrop) }
                 item { AccuracyScatterCard(result, liquidGlass, hasBackground, backdrop) }
+                item { B30DiagnosisCard(report, liquidGlass, hasBackground, backdrop) }
                 item { TagStrengthCard(result, liquidGlass, hasBackground, backdrop) }
                 item { RecommendationCard(result, liquidGlass, hasBackground, backdrop) }
                 item { AdviceCard(report, liquidGlass, hasBackground, backdrop) }
@@ -567,6 +568,167 @@ private fun PushCandidateCard(report: ScoreAnalysisReport, glass: Boolean, hasBa
         }
     }
 }
+
+@Composable
+private fun B30DiagnosisCard(
+    report: ScoreAnalysisReport,
+    glass: Boolean,
+    hasBackground: Boolean,
+    backdrop: Backdrop,
+) {
+    val diagnosis = report.diagnosis
+    val toneColor = when (diagnosis.tone) {
+        AdviceTone.POSITIVE -> StateCyan
+        AdviceTone.INFO -> StateAccent
+        AdviceTone.WARNING -> StateWarning
+    }
+    val bandColors = listOf(DiagnosisRed, DiagnosisGold, DiagnosisGreen, StateCyan, StatePurple)
+    val maxCount = diagnosis.bands.maxOfOrNull { it.count } ?: 0
+    SettingCard(
+        glass = glass,
+        backdrop = backdrop,
+        modifier = Modifier.fillMaxWidth(),
+        hasBackground = hasBackground,
+        accent = toneColor,
+    ) {
+        Column(Modifier.fillMaxWidth().padding(16.dp)) {
+            SectionTitle("推分节奏", "B30 ACC 分布")
+            Spacer(Modifier.height(8.dp))
+            Text(
+                diagnosis.verdictTitle,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = toneColor,
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                diagnosis.verdictDetail,
+                fontSize = 12.sp,
+                lineHeight = 18.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+            )
+            Spacer(Modifier.height(12.dp))
+            ThinDivider()
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DiagnosisCount("可推分", diagnosis.pushableCount, StateAccent, Modifier.weight(1f))
+                DiagnosisCount("可收歌", diagnosis.collectibleCount, DiagnosisGold, Modifier.weight(1f))
+                DiagnosisCount("越级", diagnosis.overreachCount, DiagnosisRed, Modifier.weight(1f))
+            }
+            if (diagnosis.bands.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                Text(
+                    "ACC 分布",
+                    fontSize = 11.sp,
+                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                )
+                Spacer(Modifier.height(8.dp))
+                diagnosis.bands.forEachIndexed { index, band ->
+                    if (index > 0) Spacer(Modifier.height(9.dp))
+                    val color = bandColors.getOrElse(index) { StateAccent }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(6.dp)
+                                .clip(CircleShape)
+                                .background(color),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Column(Modifier.weight(1f)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text(
+                                    band.name,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MiuixTheme.colorScheme.onSurface,
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    band.range,
+                                    fontSize = 10.sp,
+                                    color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                                )
+                            }
+                            Spacer(Modifier.height(4.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.07f)),
+                            ) {
+                                val fraction = if (maxCount <= 0) 0f else band.count.toFloat() / maxCount
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth(fraction)
+                                        .fillMaxHeight()
+                                        .clip(RoundedCornerShape(3.dp))
+                                        .background(color),
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            band.count.toString(),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (band.count == 0) MiuixTheme.colorScheme.onSurfaceVariantSummary else color,
+                        )
+                    }
+                }
+            }
+            if (diagnosis.tips.isNotEmpty()) {
+                Spacer(Modifier.height(14.dp))
+                ThinDivider()
+                Spacer(Modifier.height(10.dp))
+                diagnosis.tips.forEachIndexed { index, tip ->
+                    if (index > 0) Spacer(Modifier.height(7.dp))
+                    Row(verticalAlignment = Alignment.Top) {
+                        Icon(
+                            Icons.Rounded.Lightbulb,
+                            null,
+                            tint = StateAccent,
+                            modifier = Modifier.padding(top = 2.dp).size(14.dp),
+                        )
+                        Spacer(Modifier.width(7.dp))
+                        Text(
+                            tip,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = MiuixTheme.colorScheme.onSurfaceVariantSummary,
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Text(
+                "规则：ACC < 98.5% 为越级；98.5–99.85% 逐步推准度；≥99.85% 优先收歌。",
+                fontSize = 9.sp,
+                lineHeight = 14.sp,
+                color = MiuixTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.8f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun DiagnosisCount(label: String, count: Int, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(color.copy(alpha = 0.1f))
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(count.toString(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = color)
+        Spacer(Modifier.height(1.dp))
+        Text(label, fontSize = 10.sp, color = MiuixTheme.colorScheme.onSurfaceVariantSummary)
+    }
+}
+
+private val DiagnosisRed = Color(0xFFE8556D)
+private val DiagnosisGold = Color(0xFFE6C56C)
+private val DiagnosisGreen = Color(0xFF4CC38A)
 
 @Composable
 private fun SectionTitle(title: String, trailing: String? = null) {
