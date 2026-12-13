@@ -1,6 +1,7 @@
 package com.phigros.query.ui
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,13 +16,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +41,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -57,6 +63,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
@@ -65,6 +72,9 @@ import top.yukonga.miuix.kmp.basic.rememberTopAppBarState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+/** Entries shown on the "工具" tab. More tools will be added over time. */
+private enum class Tool { RANDOM }
 
 /** A single chart entry: song + difficulty + its constant. */
 private data class RandomPick(val song: SongInfo, val rank: String, val constant: Double)
@@ -82,7 +92,7 @@ private val RandomRanges = listOf(
 
 private val RandomRanks = listOf("EZ", "HD", "IN", "AT")
 
-/** "工具" tab: a small toolbox that starts with the random chart draw. */
+/** "工具" tab: a list of tool entries; tapping one opens its own page. */
 @Composable
 fun ToolsScreen(
     viewModel: AppViewModel,
@@ -92,7 +102,152 @@ fun ToolsScreen(
 ) {
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val transparentTopBar = liquidGlass || hasBackground
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    var openTool by remember { mutableStateOf<Tool?>(null) }
+
+    Box(Modifier.fillMaxSize()) {
+        Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            topBar = {
+                TopAppBar(
+                    title = "工具",
+                    color = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+            containerColor = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
+        ) { padding ->
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic()
+                    .padding(padding),
+                contentPadding = PaddingValues(
+                    start = ScreenHorizontalPadding,
+                    end = ScreenHorizontalPadding,
+                    top = 16.dp,
+                    bottom = 96.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                item {
+                    Text(
+                        text = "全部工具",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = secondary,
+                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                    )
+                }
+                item {
+                    ToolEntryRow(
+                        icon = Icons.Rounded.Casino,
+                        title = "随机抽歌",
+                        subtitle = "按难度与定数范围随机抽取一张谱面",
+                        accent = StatePurple,
+                        onClick = { openTool = Tool.RANDOM },
+                        liquidGlass = liquidGlass,
+                        hasBackground = hasBackground,
+                        backdrop = backdrop,
+                    )
+                }
+            }
+        }
+
+        if (openTool == Tool.RANDOM) {
+            RandomToolScreen(
+                viewModel = viewModel,
+                liquidGlass = liquidGlass,
+                hasBackground = hasBackground,
+                backdrop = backdrop,
+                onBack = { openTool = null },
+            )
+        }
+    }
+}
+
+/** One tappable row: icon, title, subtitle and a chevron. */
+@Composable
+private fun ToolEntryRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    accent: Color,
+    onClick: () -> Unit,
+    liquidGlass: Boolean,
+    hasBackground: Boolean,
+    backdrop: Backdrop,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    SettingCard(
+        glass = liquidGlass,
+        backdrop = backdrop,
+        modifier = Modifier.fillMaxWidth(),
+        hasBackground = hasBackground,
+        accent = accent,
+        onClick = onClick,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(accent.copy(alpha = 0.16f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onSurface,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                contentDescription = null,
+                tint = secondary,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+/** Dedicated page for the random draw, opened from the tools list. */
+@Composable
+private fun RandomToolScreen(
+    viewModel: AppViewModel,
+    liquidGlass: Boolean,
+    hasBackground: Boolean,
+    backdrop: Backdrop,
+    onBack: () -> Unit,
+) {
     val context = LocalContext.current
+    val surface = MiuixTheme.colorScheme.surface
+    val onSurface = MiuixTheme.colorScheme.onSurface
     val records = viewModel.result?.allRecords.orEmpty()
 
     val songs by produceState<List<SongInfo>>(initialValue = emptyList()) {
@@ -134,69 +289,92 @@ fun ToolsScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            TopAppBar(
-                title = "工具",
-                color = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
-                scrollBehavior = scrollBehavior,
-            )
-        },
-        containerColor = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
-    ) { padding ->
-        LazyColumn(
-            modifier = Modifier
+    BackHandler { onBack() }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .then(if (liquidGlass || hasBackground) Modifier else Modifier.background(surface)),
+    ) {
+        Column(
+            Modifier
                 .fillMaxSize()
-                .overScrollVertical()
-                .scrollEndHaptic()
-                .padding(padding),
-            contentPadding = PaddingValues(
-                start = ScreenHorizontalPadding,
-                end = ScreenHorizontalPadding,
-                top = 16.dp,
-                bottom = 96.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .statusBarsPadding()
+                .navigationBarsPadding(),
         ) {
-            item {
-                RandomDrawCard(
-                    selectedRanks = selectedRanks,
-                    onToggleRank = { rank ->
-                        selectedRanks = if (rank in selectedRanks) {
-                            if (selectedRanks.size > 1) selectedRanks - rank else selectedRanks
-                        } else {
-                            selectedRanks + rank
-                        }
-                        emptyHint = false
-                    },
-                    rangeIndex = rangeIndex,
-                    onRangeChange = {
-                        rangeIndex = it
-                        emptyHint = false
-                    },
-                    poolSize = pool.size,
-                    emptyHint = emptyHint,
-                    onDraw = ::draw,
-                    liquidGlass = liquidGlass,
-                    hasBackground = hasBackground,
-                    backdrop = backdrop,
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = "返回",
+                        tint = onSurface,
+                    )
+                }
+                Text(
+                    text = "随机抽歌",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onSurface,
                 )
             }
-            pick?.let { current ->
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .overScrollVertical()
+                    .scrollEndHaptic(),
+                contentPadding = PaddingValues(
+                    start = ScreenHorizontalPadding,
+                    end = ScreenHorizontalPadding,
+                    top = 8.dp,
+                    bottom = 32.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 item {
-                    RandomResultCard(
-                        pick = current,
-                        records = records,
-                        onDrawAgain = ::draw,
-                        onOpenDetail = { detailSong = current.song },
+                    RandomDrawCard(
+                        selectedRanks = selectedRanks,
+                        onToggleRank = { rank ->
+                            selectedRanks = if (rank in selectedRanks) {
+                                if (selectedRanks.size > 1) selectedRanks - rank else selectedRanks
+                            } else {
+                                selectedRanks + rank
+                            }
+                            emptyHint = false
+                        },
+                        rangeIndex = rangeIndex,
+                        onRangeChange = {
+                            rangeIndex = it
+                            emptyHint = false
+                        },
+                        poolSize = pool.size,
+                        emptyHint = emptyHint,
+                        onDraw = ::draw,
                         liquidGlass = liquidGlass,
                         hasBackground = hasBackground,
                         backdrop = backdrop,
                     )
                 }
+                pick?.let { current ->
+                    item {
+                        RandomResultCard(
+                            pick = current,
+                            records = records,
+                            onDrawAgain = ::draw,
+                            onOpenDetail = { detailSong = current.song },
+                            liquidGlass = liquidGlass,
+                            hasBackground = hasBackground,
+                            backdrop = backdrop,
+                        )
+                    }
+                }
+                item { ToolsDisclaimer() }
             }
-            item { ToolsDisclaimer() }
         }
     }
 
@@ -252,13 +430,13 @@ private fun RandomDrawCard(
                 Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "随机抽歌",
-                        fontSize = 17.sp,
+                        "抽选条件",
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = onSurface,
                     )
                     Text(
-                        "从全部曲目中随机抽一张谱面",
+                        "按“谱面”均匀随机，可先缩小范围",
                         fontSize = 11.sp,
                         color = secondary,
                     )
