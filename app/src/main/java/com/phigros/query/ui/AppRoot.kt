@@ -214,6 +214,16 @@ fun AppRoot(viewModel: AppViewModel) {
                                 backdrop = backdrop,
                             )
                         }
+                        RootTab.TOOLS -> CompositionLocalProvider(
+                            LocalGlassScene provides GlassScene.SUB_PAGE_CARDS,
+                        ) {
+                            ToolsScreen(
+                                viewModel = viewModel,
+                                liquidGlass = liquidGlass,
+                                hasBackground = hasBackground,
+                                backdrop = backdrop,
+                            )
+                        }
                     }
                 }
             }

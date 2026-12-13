@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Handyman
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Insights
 import androidx.compose.material.icons.rounded.Leaderboard
@@ -93,8 +94,8 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** Root tabs: home, overview and analysis. Settings lives behind the floating settings button. */
-internal enum class RootTab { HOME, OVERVIEW, ANALYSIS }
+/** Root tabs: home, overview, analysis and tools. Settings lives behind the floating settings button. */
+internal enum class RootTab { HOME, OVERVIEW, ANALYSIS, TOOLS }
 
 @Composable
 internal fun CapsuleBottomBar(
@@ -551,11 +552,13 @@ private fun RowScope.CapsuleTabItem(
         RootTab.HOME -> Icons.Rounded.Home
         RootTab.OVERVIEW -> Icons.Rounded.Leaderboard
         RootTab.ANALYSIS -> Icons.Rounded.Insights
+        RootTab.TOOLS -> Icons.Rounded.Handyman
     }
     val label = when (tab) {
         RootTab.HOME -> "首页"
         RootTab.OVERVIEW -> "概览"
         RootTab.ANALYSIS -> "分析"
+        RootTab.TOOLS -> "工具"
     }
     Column(
         modifier

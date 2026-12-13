@@ -442,7 +442,7 @@ private fun ChartCard(
                 Text("未游玩", fontSize = 12.sp, color = secondary)
             } else {
                 Image(
-                    painter = painterResource(gradeRes(record)),
+                    painter = painterResource(songGradeRes(record)),
                     contentDescription = null,
                     modifier = Modifier.height(20.dp),
                 )
@@ -511,7 +511,7 @@ private fun ChartCard(
 }
 
 /** Official Phigros grade artwork (drawable-nodpi/rank_*), same mapping as the overview. */
-private fun gradeRes(record: ScoreRecord): Int = when {
+internal fun songGradeRes(record: ScoreRecord): Int = when {
     record.score >= 1_000_000 -> R.drawable.rank_phi
     record.score >= 960_000 -> if (record.fullCombo) R.drawable.rank_v_fc else R.drawable.rank_v
     record.score >= 920_000 -> R.drawable.rank_s
