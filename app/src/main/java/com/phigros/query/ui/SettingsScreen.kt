@@ -880,7 +880,7 @@ private val licenseEntries = listOf(
         tag = "Apache-2.0",
         description = "液态玻璃与连续圆角。",
         credit = "Copyright © kyant0",
-        url = "https://github.com/kyant0",
+        url = "https://github.com/Kyant0/AndroidLiquidGlass",
     ),
     InfoEntry(
         name = "ZXing Core",
@@ -918,6 +918,20 @@ private val licenseEntries = listOf(
         url = "https://github.com/Catrong/phi-plugin-ill",
     ),
     InfoEntry(
+        name = "phigros-illustration",
+        tag = "未声明许可",
+        description = "部分曲目的差分曲绘。",
+        credit = "版权归原作者与 Pigeon Games 所有",
+        url = "https://github.com/Shell-chen/phigros-illustration",
+    ),
+    InfoEntry(
+        name = "phi-plugin 曲库数据",
+        tag = "GPL-3.0",
+        description = "曲名、定数与难度表，用于补全内置曲库。",
+        credit = "Copyright © Catrong",
+        url = "https://github.com/Catrong/phi-plugin",
+    ),
+    InfoEntry(
         name = "JUnit 4",
         tag = "EPL-1.0",
         description = "单元测试，仅构建期使用。",
@@ -952,8 +966,15 @@ private val apiEntries = listOf(
         name = "曲绘 CDN",
         tag = "HTTPS",
         description = "加载曲绘图片。",
-        credit = "来源 Catrong/phi-plugin-ill，版权归 Pigeon Games 所有",
+        credit = "jsdelivr · raw.githubusercontent.com · ghfast.top / gh-proxy.com",
         url = "https://github.com/Catrong/phi-plugin-ill",
+    ),
+    InfoEntry(
+        name = "GitHub Releases API",
+        tag = "HTTPS",
+        description = "检查并下载新版本安装包。",
+        credit = "api.github.com/repos/fwzjszd/PhiView",
+        url = "https://api.github.com/repos/fwzjszd/PhiView/releases/latest",
     ),
     InfoEntry(
         name = "社区标签数据",

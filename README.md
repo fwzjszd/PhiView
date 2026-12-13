@@ -247,18 +247,22 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 本应用在开发中参考或使用了以下项目与数据，感谢各位作者：
 
-- [catrong/phi-plugin](https://github.com/Catrong/phi-plugin)：存档解析、标签分析与数据格式参考
-- [7aGiven/PhigrosLibrary](https://github.com/7aGiven/PhigrosLibrary)：存档结构与解析参考
-- [Yukonga/miuix](https://github.com/Yukonga/miuix)：界面框架与组件库
-- [Kyant0/Backdrop](https://github.com/Kyant0/Backdrop) / shapes：液态玻璃与连续圆角
-- ZXing：二维码生成
+- [catrong/phi-plugin](https://github.com/Catrong/phi-plugin)：存档解析、标签分析与曲库数据参考（GPL-3.0）
+- [7aGiven/PhigrosLibrary](https://github.com/7aGiven/PhigrosLibrary)：存档结构与解析参考（GPL-3.0）
+- [Yukonga/miuix](https://github.com/Yukonga/miuix)：界面框架与组件库（Apache-2.0）
+- [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) / shapes：液态玻璃与连续圆角（Apache-2.0）
+- ZXing：二维码生成（Apache-2.0）
 - Saira 字体、曲绘资源及社区标签数据，版权归各自作者与 Pigeon Games 所有
 
 完整许可信息与 API 列表可在应用内「设置 → 关于」查看。
 
+## 开源许可
+
+本项目以 [GNU Affero General Public License v3.0](LICENSE) 发布。引用或再分发时请保留本仓库的许可与致谢信息；第三方曲绘、曲目名称等素材版权归 Pigeon Games 与原作者所有。
+
 ## 版本信息
 
-- 当前版本：`1.1.10`（versionCode 54）
+- 当前版本：`1.1.10`（versionCode 85）
 - 包名：`com.phigros.query`
 - 项目名：`PhiView`
 
