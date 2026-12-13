@@ -85,7 +85,8 @@ object ScoreAnalyzer {
         val weakestTag = result.analysis?.weakTags?.firstOrNull()
 
         val pushCandidates = charts
-            .filter { it.difficulty > 0.0 && it.accuracy < 100.0 }
+            // Below 98.5% is out of reach, so those charts never become push targets.
+            .filter { it.difficulty > 0.0 && it.accuracy >= 98.5 && it.accuracy < 100.0 }
             .map {
                 PushCandidate(
                     songName = it.songName,
@@ -247,6 +248,8 @@ object ScoreAnalyzer {
         val nearPhi = charts.count { !it.isPhi && it.accuracy >= 99.7 && it.accuracy < 99.85 }
         val collectible = charts.count { !it.isPhi && it.accuracy >= 99.85 }
         val phi = charts.count { it.isPhi }
+        // Everything at or above 99.85%, PHI included, forms the collectible band.
+        val collectibleTotal = collectible + phi
         val pushable = practice + refine + nearPhi
         val share = overreach.toDouble() / charts.size
         val scored = charts.filter { it.difficulty > 0.0 }
@@ -260,24 +263,24 @@ object ScoreAnalyzer {
             overreach >= 5 && (overreach > pushable || share >= 0.25) -> {
                 title = "越级偏多，先稳住准度"
                 detail = "B30 中有 $overreach 张低于 98.5%（${percent(share)}），尚未进入能力范围；" +
-                    "可推分 $pushable 张、可收歌 $collectible 张。建议先降 0.3–0.6 定数，把 ACC 稳定到 99% 以上。"
+                    "可推分 $pushable 张、可收歌 $collectibleTotal 张。建议先降 0.3–0.6 定数，把 ACC 稳定到 99% 以上。"
                 tone = AdviceTone.WARNING
             }
             collectible >= 3 && collectible >= pushable -> {
                 title = "进入收歌期"
-                detail = "可收歌 $collectible 张 ≥ 可推分 $pushable 张。这些谱面已在 99.85% 以上，" +
-                    "优先收掉并填入 PHI，比继续开高难更划算。"
+                detail = "可收歌 $collectibleTotal 张 ≥ 可推分 $pushable 张。这些谱面已在 99.85% 以上，" +
+                    "优先收掉尚未 PHI 的曲目，比继续开高难更划算。"
                 tone = AdviceTone.POSITIVE
             }
             pushable >= collectible && collectible >= overreach && share <= 0.15 -> {
                 title = "分布健康"
-                detail = "可推分 $pushable 张 > 可收歌 $collectible 张 > 越级 $overreach 张，符合健康分布。" +
+                detail = "可推分 $pushable 张 > 可收歌 $collectibleTotal 张 > 越级 $overreach 张，符合健康分布。" +
                     "保持现有难度，逐张把 99% 推向 99.5%。"
                 tone = AdviceTone.POSITIVE
             }
             else -> {
                 title = "稳步推分"
-                detail = "可推分 $pushable 张、可收歌 $collectible 张、越级 $overreach 张。" +
+                detail = "可推分 $pushable 张、可收歌 $collectibleTotal 张、越级 $overreach 张。" +
                     "继续在能力范围内推准度，少量引入略高定数的新曲。"
                 tone = AdviceTone.INFO
             }
@@ -290,8 +293,8 @@ object ScoreAnalyzer {
             if (overreach >= 5) {
                 add("越级曲 $overreach 张，继续硬推收益很低；先回到低 0.3–0.6 定数巩固读谱。")
             }
-            if (collectible >= 3) {
-                add("有 $collectible 张 ACC ≥ 99.85% 但未 PHI，优先考虑收歌。")
+            if (collectible > 0) {
+                add("可收歌 $collectibleTotal 张中还有 $collectible 张未 PHI，优先收掉。")
             }
             if (phi > 0) {
                 add("B30 中已有 $phi 张 PHI，注意保分，不必反复重打。")
@@ -309,14 +312,14 @@ object ScoreAnalyzer {
 
         return B30Diagnosis(
             pushableCount = pushable,
-            collectibleCount = collectible,
+            collectibleCount = collectibleTotal,
             overreachCount = overreach,
             bands = listOf(
                 AccBand("越级", "<98.5%", overreach),
                 AccBand("练底力", "98.5–99.5%", practice),
                 AccBand("推准度", "99.5–99.7%", refine),
                 AccBand("冲收歌", "99.7–99.85%", nearPhi),
-                AccBand("可收歌", "≥99.85%", collectible + phi),
+                AccBand("可收歌", "≥99.85%", collectibleTotal),
             ),
             verdictTitle = title,
             verdictDetail = detail,

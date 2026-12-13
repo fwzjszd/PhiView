@@ -527,7 +527,7 @@ private fun PushCandidateCard(report: ScoreAnalysisReport, glass: Boolean, hasBa
             SectionTitle("推分候选", "单谱 RKS 空间")
             Spacer(Modifier.height(6.dp))
             if (report.pushCandidates.isEmpty()) {
-                Hint("当前谱面已接近单谱上限，尝试挑战新的高难谱面吧。")
+                Hint("暂无可推分的谱面：先把越级曲的准度提到 98.5% 以上，再考虑推分。")
             } else {
                 report.pushCandidates.forEachIndexed { index, candidate ->
                     if (index > 0) {
