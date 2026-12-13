@@ -64,8 +64,15 @@ private val ScatterGold = Color(0xFFE6C56C)
 private const val HIGH_DIFF = 15.0
 private const val HIGH_ACC = 97.0
 
-/** 越级尝试：定数 ≥ 15 且准度 < 92%。 */
-private const val LOW_ACC = 92.0
+/** 越级线：准度低于 98.5% 视为越级，不建议优先推分。 */
+private const val PASS_ACC = 98.5
+
+/** 绿色安全区起点。 */
+private const val SAFE_ACC = 99.0
+
+private val ZoneRed = Color(0xFFE8556D)
+private val ZoneYellow = Color(0xFFE6C56C)
+private val ZoneGreen = Color(0xFF4CC38A)
 
 /**
  * Scatter plot of every played chart: x = chart constant, y = accuracy.
@@ -108,7 +115,7 @@ internal fun AccuracyScatterCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "横轴为谱面定数，纵轴为准度；点按点位查看单谱详情。",
+                "横轴为谱面定数，纵轴为准度；98.5% 以下为越级区，不建议优先推分。",
                 fontSize = 11.sp,
                 color = secondary,
             )
@@ -291,6 +298,34 @@ private fun ScatterPlot(
         )
 
         clipRect(left = plotLeft, top = plotTop, right = plotRight, bottom = plotBottom) {
+            // Accuracy zones: red below the "越级线", yellow 98.5–99%, green ≥99%.
+            val passY = sy(geo.yOf(PASS_ACC)).coerceIn(plotTop, plotBottom)
+            val safeY = sy(geo.yOf(SAFE_ACC)).coerceIn(plotTop, plotBottom)
+            // Green (top).
+            if (safeY > plotTop) {
+                drawRect(
+                    color = ZoneGreen.copy(alpha = 0.09f),
+                    topLeft = Offset(plotLeft, plotTop),
+                    size = Size(geo.width, safeY - plotTop),
+                )
+            }
+            // Yellow band.
+            if (passY > safeY) {
+                drawRect(
+                    color = ZoneYellow.copy(alpha = 0.10f),
+                    topLeft = Offset(plotLeft, safeY),
+                    size = Size(geo.width, passY - safeY),
+                )
+            }
+            // Red (below the line).
+            if (plotBottom > passY) {
+                drawRect(
+                    color = ZoneRed.copy(alpha = 0.11f),
+                    topLeft = Offset(plotLeft, passY),
+                    size = Size(geo.width, plotBottom - passY),
+                )
+            }
+
             // Horizontal grid: ticks anchored to absolute values, so the set never
             // jumps around while panning.
             var accIndex = ceil(geo.yMin / yStep).toInt()
@@ -326,17 +361,33 @@ private fun ScatterPlot(
                 diffIndex++
             }
 
-            // Dashed divider at 15 so the high-difficulty zone stands out.
-            val lineX = sx(geo.xOf(HIGH_DIFF))
-            if (lineX in plotLeft..plotRight) {
+            // "越级线" at 98.5%: everything below it is not recommended for pushing.
+            val passLineY = sy(geo.yOf(PASS_ACC))
+            if (passLineY in plotTop..plotBottom) {
                 drawLine(
-                    color = ScatterGold.copy(alpha = 0.35f),
-                    start = Offset(lineX, plotTop),
-                    end = Offset(lineX, plotBottom),
-                    strokeWidth = 1.dp.toPx(),
+                    color = ZoneRed.copy(alpha = 0.75f),
+                    start = Offset(plotLeft, passLineY),
+                    end = Offset(plotRight, passLineY),
+                    strokeWidth = 1.2.dp.toPx(),
                     pathEffect = PathEffect.dashPathEffect(
-                        floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                        floatArrayOf(6.dp.toPx(), 4.dp.toPx()),
                     ),
+                )
+                val zoneLabel = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textSize = labelSize
+                    color = ZoneRed.toArgb()
+                    textAlign = Paint.Align.RIGHT
+                }
+                val labelY = if (passLineY - 4.dp.toPx() > plotTop + labelSize * 0.6f) {
+                    passLineY - 4.dp.toPx()
+                } else {
+                    passLineY + labelSize + 4.dp.toPx()
+                }
+                drawContext.canvas.nativeCanvas.drawText(
+                    "越级线 98.5%",
+                    plotRight - 4.dp.toPx(),
+                    labelY,
+                    zoneLabel,
                 )
             }
 
@@ -555,7 +606,16 @@ private fun ScatterLegend() {
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             LegendItem(ScatterGold, "高难高准（≥15 且 ≥97%）", ring = true)
-            LegendItem(ScatterGold.copy(alpha = 0.6f), "15+ 分界线", dashed = true)
+            LegendItem(ZoneRed.copy(alpha = 0.8f), "越级线 98.5%", dashed = true)
+        }
+        Spacer(Modifier.height(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            LegendItem(ZoneRed.copy(alpha = 0.55f), "越级 <98.5%")
+            LegendItem(ZoneYellow.copy(alpha = 0.7f), "98.5–99%")
+            LegendItem(ZoneGreen.copy(alpha = 0.7f), "≥99%")
         }
     }
 }
@@ -599,7 +659,9 @@ private fun ScatterSummary(points: List<ScoreRecord>) {
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val highHigh = points.count { it.difficulty >= HIGH_DIFF && it.accuracy >= HIGH_ACC }
-    val overreach = points.count { it.difficulty >= HIGH_DIFF && it.accuracy < LOW_ACC }
+    val overreach = points.count { it.accuracy < PASS_ACC }
+    val yellow = points.count { it.accuracy >= PASS_ACC && it.accuracy < SAFE_ACC }
+    val green = points.count { it.accuracy >= SAFE_ACC }
     val highAcc = points.filter { it.difficulty >= HIGH_DIFF }
         .takeIf { it.isNotEmpty() }
         ?.map { it.accuracy }
@@ -627,7 +689,14 @@ private fun ScatterSummary(points: List<ScoreRecord>) {
         if (overreach > 0) {
             Spacer(Modifier.height(3.dp))
             Text(
-                "其中 $overreach 张准度低于 92%，可作为近期重点提升对象。",
+                "越级区 $overreach 张（<98.5%），不建议优先推分；黄色 $yellow 张，绿色 $green 张。",
+                fontSize = 10.sp,
+                color = secondary,
+            )
+        } else {
+            Spacer(Modifier.height(3.dp))
+            Text(
+                "暂无越级谱面；黄色 $yellow 张，绿色 $green 张。",
                 fontSize = 10.sp,
                 color = secondary,
             )
