@@ -48,7 +48,7 @@ import com.phigros.query.glass.LocalGlassScene
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private enum class AppPage { SETTINGS, GLASS_LAB, BACKGROUND, ABOUT, RULES, SEARCH }
+private enum class AppPage { SETTINGS, GLASS_LAB, BACKGROUND, ABOUT, RULES, SEARCH, RANDOM_DRAW }
 
 @Composable
 fun AppRoot(viewModel: AppViewModel) {
@@ -222,6 +222,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                 liquidGlass = liquidGlass,
                                 hasBackground = hasBackground,
                                 backdrop = backdrop,
+                                onOpenRandomDraw = { openRootPage(AppPage.RANDOM_DRAW) },
                             )
                         }
                     }
@@ -328,6 +329,13 @@ fun AppRoot(viewModel: AppViewModel) {
                             backdrop = backdrop,
                         )
                         AppPage.SEARCH -> SearchScreen(
+                            viewModel = viewModel,
+                            liquidGlass = liquidGlass,
+                            hasBackground = hasBackground,
+                            backdrop = backdrop,
+                            onBack = { closePage() },
+                        )
+                        AppPage.RANDOM_DRAW -> RandomToolScreen(
                             viewModel = viewModel,
                             liquidGlass = liquidGlass,
                             hasBackground = hasBackground,

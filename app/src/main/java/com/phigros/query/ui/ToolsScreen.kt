@@ -73,9 +73,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
-/** Entries shown on the "工具" tab. More tools will be added over time. */
-private enum class Tool { RANDOM }
-
 /** A single chart entry: song + difficulty + its constant. */
 private data class RandomPick(val song: SongInfo, val rank: String, val constant: Double)
 
@@ -99,70 +96,58 @@ fun ToolsScreen(
     liquidGlass: Boolean,
     hasBackground: Boolean,
     backdrop: Backdrop,
+    onOpenRandomDraw: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val transparentTopBar = liquidGlass || hasBackground
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    var openTool by remember { mutableStateOf<Tool?>(null) }
 
-    Box(Modifier.fillMaxSize()) {
-        Scaffold(
-            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-            topBar = {
-                TopAppBar(
-                    title = "工具",
-                    color = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
-                    scrollBehavior = scrollBehavior,
-                )
-            },
-            containerColor = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
-        ) { padding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .overScrollVertical()
-                    .scrollEndHaptic()
-                    .padding(padding),
-                contentPadding = PaddingValues(
-                    start = ScreenHorizontalPadding,
-                    end = ScreenHorizontalPadding,
-                    top = 16.dp,
-                    bottom = 96.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                item {
-                    Text(
-                        text = "全部工具",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = secondary,
-                        modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
-                    )
-                }
-                item {
-                    ToolEntryRow(
-                        icon = Icons.Rounded.Casino,
-                        title = "随机抽歌",
-                        subtitle = "按难度与定数范围随机抽取一张谱面",
-                        accent = StatePurple,
-                        onClick = { openTool = Tool.RANDOM },
-                        liquidGlass = liquidGlass,
-                        hasBackground = hasBackground,
-                        backdrop = backdrop,
-                    )
-                }
-            }
-        }
-
-        if (openTool == Tool.RANDOM) {
-            RandomToolScreen(
-                viewModel = viewModel,
-                liquidGlass = liquidGlass,
-                hasBackground = hasBackground,
-                backdrop = backdrop,
-                onBack = { openTool = null },
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            TopAppBar(
+                title = "工具",
+                color = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
+                scrollBehavior = scrollBehavior,
             )
+        },
+        containerColor = if (transparentTopBar) Color.Transparent else MiuixTheme.colorScheme.surface,
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .overScrollVertical()
+                .scrollEndHaptic()
+                .padding(padding),
+            contentPadding = PaddingValues(
+                start = ScreenHorizontalPadding,
+                end = ScreenHorizontalPadding,
+                top = 16.dp,
+                bottom = 96.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item {
+                Text(
+                    text = "全部工具",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = secondary,
+                    modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+                )
+            }
+            item {
+                ToolEntryRow(
+                    icon = Icons.Rounded.Casino,
+                    title = "随机抽歌",
+                    subtitle = "按难度与定数范围随机抽取一张谱面",
+                    accent = StatePurple,
+                    onClick = onOpenRandomDraw,
+                    liquidGlass = liquidGlass,
+                    hasBackground = hasBackground,
+                    backdrop = backdrop,
+                )
+            }
         }
     }
 }
@@ -236,9 +221,9 @@ private fun ToolEntryRow(
     }
 }
 
-/** Dedicated page for the random draw, opened from the tools list. */
+/** Dedicated page for the random draw, opened as a root sub-page. */
 @Composable
-private fun RandomToolScreen(
+internal fun RandomToolScreen(
     viewModel: AppViewModel,
     liquidGlass: Boolean,
     hasBackground: Boolean,
