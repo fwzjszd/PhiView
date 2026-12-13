@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -97,6 +98,7 @@ fun ToolsScreen(
     hasBackground: Boolean,
     backdrop: Backdrop,
     onOpenRandomDraw: () -> Unit,
+    onOpenPushSimulator: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val transparentTopBar = liquidGlass || hasBackground
@@ -143,6 +145,18 @@ fun ToolsScreen(
                     subtitle = "按难度与定数范围随机抽取一张谱面",
                     accent = StatePurple,
                     onClick = onOpenRandomDraw,
+                    liquidGlass = liquidGlass,
+                    hasBackground = hasBackground,
+                    backdrop = backdrop,
+                )
+            }
+            item {
+                ToolEntryRow(
+                    icon = Icons.Rounded.TrendingUp,
+                    title = "推分模拟器",
+                    subtitle = "设定目标分数或 RKS，预估 B30 与总 RKS 变化",
+                    accent = StateCyan,
+                    onClick = onOpenPushSimulator,
                     liquidGlass = liquidGlass,
                     hasBackground = hasBackground,
                     backdrop = backdrop,
@@ -671,7 +685,7 @@ private fun InfoPair(label: String, value: String, modifier: Modifier = Modifier
 }
 
 @Composable
-private fun ToolChip(
+internal fun ToolChip(
     text: String,
     selected: Boolean,
     accent: Color,
