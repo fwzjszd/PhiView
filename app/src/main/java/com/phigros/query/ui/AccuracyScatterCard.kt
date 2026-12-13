@@ -42,11 +42,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kyant.backdrop.Backdrop
 import com.phigros.query.data.QueryResult
+import com.phigros.query.data.ScoreAnalysisReport
 import com.phigros.query.data.ScoreRecord
 import java.util.Locale
 import kotlin.math.ceil
@@ -60,9 +62,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private val ScatterGold = Color(0xFFE6C56C)
 
-/** 高难高准：定数 ≥ 15 且准度 ≥ 97%。 */
+/** 高难谱面：定数 ≥ 15。 */
 private const val HIGH_DIFF = 15.0
-private const val HIGH_ACC = 97.0
 
 /** 越级线：准度低于 98.5% 视为越级，不建议优先推分。 */
 private const val PASS_ACC = 98.5
@@ -76,12 +77,13 @@ private val ZoneGreen = Color(0xFF4CC38A)
 
 /**
  * Scatter plot of every played chart: x = chart constant, y = accuracy.
- * Gold rings mark "high level, high accuracy" charts, so overreaching and
- * comfortable ranges are visible at a glance. Tap a dot for its details.
+ * Gold rings mark the three charts recommended for pushing score, so the best
+ * next targets are visible at a glance. Tap a dot for its details.
  */
 @Composable
 internal fun AccuracyScatterCard(
     result: QueryResult,
+    report: ScoreAnalysisReport,
     glass: Boolean,
     hasBackground: Boolean,
     backdrop: Backdrop,
@@ -92,6 +94,9 @@ internal fun AccuracyScatterCard(
         result.allRecords.filter {
             it.rank != "LEGACY" && it.difficulty > 0.0 && it.accuracy > 0.0
         }
+    }
+    val recommended = remember(report) {
+        report.pushCandidates.map { it.songName to it.rank }.toSet()
     }
     var selected by remember(points) { mutableStateOf<List<ScoreRecord>>(emptyList()) }
 
@@ -115,7 +120,7 @@ internal fun AccuracyScatterCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                "横轴为谱面定数，纵轴为准度；98.5% 以下为越级区，不建议优先推分。",
+                "横轴为谱面定数，纵轴为准度；98.5% 以下为越级区，金圈为推荐推分的三张谱面。",
                 fontSize = 11.sp,
                 color = secondary,
             )
@@ -126,6 +131,7 @@ internal fun AccuracyScatterCard(
             } else {
                 ScatterPlot(
                     points = points,
+                    recommended = recommended,
                     selected = selected,
                     onSelect = { selected = it },
                 )
@@ -136,7 +142,7 @@ internal fun AccuracyScatterCard(
                 if (current.isNotEmpty()) {
                     SelectedCharts(current)
                 } else {
-                    ScatterSummary(points)
+                    ScatterSummary(points, report.pushCandidates.map { it.songName })
                 }
             }
         }
@@ -146,6 +152,7 @@ internal fun AccuracyScatterCard(
 @Composable
 private fun ScatterPlot(
     points: List<ScoreRecord>,
+    recommended: Set<Pair<String, String>>,
     selected: List<ScoreRecord>,
     onSelect: (List<ScoreRecord>) -> Unit,
 ) {
@@ -400,7 +407,7 @@ private fun ScatterPlot(
                 )
                 val visible = center.x in plotLeft..plotRight && center.y in plotTop..plotBottom
                 if (!visible) return@forEach
-                val isHighHigh = record.difficulty >= HIGH_DIFF && record.accuracy >= HIGH_ACC
+                val isRecommended = (record.songName to record.rank) in recommended
                 drawCircle(
                     color = difficultyBadgeColor(record.rank).copy(alpha = 0.88f),
                     radius = pointRadius,
@@ -415,7 +422,7 @@ private fun ScatterPlot(
                         style = Stroke(width = 0.9.dp.toPx()),
                     )
                 }
-                if (isHighHigh) {
+                if (isRecommended) {
                     drawCircle(
                         color = ScatterGold,
                         radius = pointRing,
@@ -605,7 +612,7 @@ private fun ScatterLegend() {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            LegendItem(ScatterGold, "高难高准（≥15 且 ≥97%）", ring = true)
+            LegendItem(ScatterGold, "推荐推分 Top3", ring = true)
             LegendItem(ZoneRed.copy(alpha = 0.8f), "越级线 98.5%", dashed = true)
         }
         Spacer(Modifier.height(4.dp))
@@ -655,10 +662,9 @@ private fun LegendItem(
 }
 
 @Composable
-private fun ScatterSummary(points: List<ScoreRecord>) {
+private fun ScatterSummary(points: List<ScoreRecord>, recommendedNames: List<String>) {
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
-    val highHigh = points.count { it.difficulty >= HIGH_DIFF && it.accuracy >= HIGH_ACC }
     val overreach = points.count { it.accuracy < PASS_ACC }
     val yellow = points.count { it.accuracy >= PASS_ACC && it.accuracy < SAFE_ACC }
     val green = points.count { it.accuracy >= SAFE_ACC }
@@ -674,7 +680,7 @@ private fun ScatterSummary(points: List<ScoreRecord>) {
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row {
-            Text("高难高准 $highHigh 张", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = onSurface)
+            Text("推分推荐", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = onSurface)
             Spacer(Modifier.weight(1f))
             Text(
                 if (highAcc != null) {
@@ -686,6 +692,19 @@ private fun ScatterSummary(points: List<ScoreRecord>) {
                 color = secondary,
             )
         }
+        Spacer(Modifier.height(3.dp))
+        Text(
+            if (recommendedNames.isEmpty()) {
+                "暂无推荐谱面，先稳住准度再考虑新曲。"
+            } else {
+                recommendedNames.mapIndexed { index, name -> "${index + 1}. $name" }.joinToString(" · ")
+            },
+            fontSize = 10.sp,
+            lineHeight = 15.sp,
+            color = secondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
         if (overreach > 0) {
             Spacer(Modifier.height(3.dp))
             Text(

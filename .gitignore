@@ -14,3 +14,6 @@ keystore/
 
 # 本地用户上传素材
 /.uploads/
+
+# 发布产物
+*.zip
