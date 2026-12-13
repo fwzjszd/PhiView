@@ -249,7 +249,6 @@ internal fun RandomToolScreen(
     var rangeIndex by remember { mutableIntStateOf(0) }
     var pick by remember { mutableStateOf<RandomPick?>(null) }
     var emptyHint by remember { mutableStateOf(false) }
-    var detailSong by remember { mutableStateOf<SongInfo?>(null) }
 
     val range = RandomRanges[rangeIndex]
     val pool = remember(songs, selectedRanks, rangeIndex) {
@@ -339,6 +338,7 @@ internal fun RandomToolScreen(
                         },
                         poolSize = pool.size,
                         emptyHint = emptyHint,
+                        hasPicked = pick != null,
                         onDraw = ::draw,
                         liquidGlass = liquidGlass,
                         hasBackground = hasBackground,
@@ -350,8 +350,6 @@ internal fun RandomToolScreen(
                         RandomResultCard(
                             pick = current,
                             records = records,
-                            onDrawAgain = ::draw,
-                            onOpenDetail = { detailSong = current.song },
                             liquidGlass = liquidGlass,
                             hasBackground = hasBackground,
                             backdrop = backdrop,
@@ -361,15 +359,6 @@ internal fun RandomToolScreen(
                 item { ToolsDisclaimer() }
             }
         }
-    }
-
-    detailSong?.let { song ->
-        SongDetailScreen(
-            song = song,
-            records = records,
-            transparent = liquidGlass || hasBackground,
-            onBack = { detailSong = null },
-        )
     }
 }
 
@@ -382,6 +371,7 @@ private fun RandomDrawCard(
     onRangeChange: (Int) -> Unit,
     poolSize: Int,
     emptyHint: Boolean,
+    hasPicked: Boolean,
     onDraw: () -> Unit,
     liquidGlass: Boolean,
     hasBackground: Boolean,
@@ -484,7 +474,11 @@ private fun RandomDrawCard(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("抽一张", fontSize = 13.sp, color = Color.White)
+                    Text(
+                        text = if (hasPicked) "再抽一次" else "抽一张",
+                        fontSize = 13.sp,
+                        color = Color.White,
+                    )
                 }
             }
         }
@@ -495,8 +489,6 @@ private fun RandomDrawCard(
 private fun RandomResultCard(
     pick: RandomPick,
     records: List<com.phigros.query.data.ScoreRecord>,
-    onDrawAgain: () -> Unit,
-    onOpenDetail: () -> Unit,
     liquidGlass: Boolean,
     hasBackground: Boolean,
     backdrop: Backdrop,
@@ -653,31 +645,6 @@ private fun RandomResultCard(
                         )
                     } else {
                         Text("未游玩", fontSize = 13.sp, color = secondary)
-                    }
-                }
-
-                Spacer(Modifier.height(16.dp))
-                Row(Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = onDrawAgain,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            color = StatePurple,
-                            contentColor = Color.White,
-                        ),
-                    ) {
-                        Text("再抽一次", fontSize = 13.sp, color = Color.White)
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Button(
-                        onClick = onOpenDetail,
-                        modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(
-                            color = onSurface.copy(alpha = 0.08f),
-                            contentColor = onSurface,
-                        ),
-                    ) {
-                        Text("查看详情", fontSize = 13.sp, color = onSurface)
                     }
                 }
             }
