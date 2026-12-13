@@ -86,7 +86,7 @@ internal fun AccuracyScatterCard(
             it.rank != "LEGACY" && it.difficulty > 0.0 && it.accuracy > 0.0
         }
     }
-    var selected by remember(points) { mutableStateOf<ScoreRecord?>(null) }
+    var selected by remember(points) { mutableStateOf<List<ScoreRecord>>(emptyList()) }
 
     SettingCard(
         glass = glass,
@@ -126,8 +126,8 @@ internal fun AccuracyScatterCard(
                 ScatterLegend()
                 Spacer(Modifier.height(8.dp))
                 val current = selected
-                if (current != null) {
-                    SelectedChart(current)
+                if (current.isNotEmpty()) {
+                    SelectedCharts(current)
                 } else {
                     ScatterSummary(points)
                 }
@@ -139,28 +139,37 @@ internal fun AccuracyScatterCard(
 @Composable
 private fun ScatterPlot(
     points: List<ScoreRecord>,
-    selected: ScoreRecord?,
-    onSelect: (ScoreRecord?) -> Unit,
+    selected: List<ScoreRecord>,
+    onSelect: (List<ScoreRecord>) -> Unit,
 ) {
     val density = LocalDensity.current
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val onSurfaceColor = MiuixTheme.colorScheme.onSurface
+    // Charts sharing the same constant and accuracy collapse into one stack so a
+    // single dot can stand for several songs.
+    val stacks = remember(points) {
+        points.groupBy { it.difficulty to it.accuracy }.values.toList()
+    }
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     var zoom by remember { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
 
     val xMinRaw = floor(points.minOf { it.difficulty })
     val xPad = (((ceil(points.maxOf { it.difficulty }) - xMinRaw) * 0.05).coerceAtLeast(0.2))
-    val xMin = (xMinRaw - xPad).coerceAtLeast(0.0)
+    // Keep a safe ring around the data so edge ticks never sit exactly on the frame.
+    val xMin = xMinRaw - xPad
     // The hardest chart in the game is 18.0, so the axis tops out at 18.5.
     val xMax = maxOf(18.5, ceil(points.maxOf { it.difficulty }))
     val minAcc = points.minOf { it.accuracy }
-    val yMin = when {
+    val yFloor = when {
         minAcc >= 95.0 -> 95.0
         minAcc >= 90.0 -> 90.0
         else -> floor(minAcc / 5.0) * 5.0
     }
-    val yMax = 100.0
+    // The extra half-percent on both ends means 0% and 100% labels and dots are
+    // drawn inside the frame instead of flickering on its border.
+    val yMin = yFloor - 0.5
+    val yMax = 100.5
 
     val leftPx = with(density) { 34.dp.toPx() }
     val topPx = with(density) { 8.dp.toPx() }
@@ -204,25 +213,26 @@ private fun ScatterPlot(
                     onDoubleTap = {
                         zoom = 1f
                         pan = Offset.Zero
-                        onSelect(null)
+                        onSelect(emptyList())
                     },
                     onTap = { offset ->
                         val geo = geometry(canvasSize.width, canvasSize.height)
                         val baseX = geo.centerX() + (offset.x - geo.centerX() - pan.x) / zoom
                         val baseY = geo.centerY() + (offset.y - geo.centerY() - pan.y) / zoom
-                        var nearest: ScoreRecord? = null
+                        var nearest: List<ScoreRecord>? = null
                         var nearestDistance = Float.MAX_VALUE
-                        points.forEach { record ->
+                        stacks.forEach { stack ->
+                            val record = stack.first()
                             val dx = geo.xOf(record.difficulty) - baseX
                             val dy = geo.yOf(record.accuracy) - baseY
                             val distance = sqrt(dx * dx + dy * dy)
                             if (distance < nearestDistance) {
                                 nearestDistance = distance
-                                nearest = record
+                                nearest = stack
                             }
                         }
                         val threshold = tapRadius / zoom
-                        onSelect(if (nearestDistance <= threshold) nearest else null)
+                        onSelect(if (nearestDistance <= threshold) nearest.orEmpty() else emptyList())
                     },
                 )
             }
@@ -331,7 +341,8 @@ private fun ScatterPlot(
             }
 
             // Points, plus song names once the chart is zoomed past 600%.
-            points.forEach { record ->
+            stacks.forEach { stack ->
+                val record = stack.first()
                 val center = Offset(
                     sx(geo.xOf(record.difficulty)),
                     sy(geo.yOf(record.accuracy)),
@@ -344,6 +355,15 @@ private fun ScatterPlot(
                     radius = pointRadius,
                     center = center,
                 )
+                if (stack.size > 1) {
+                    // A halo signals that several charts share this coordinate.
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.55f),
+                        radius = pointRadius + 1.2.dp.toPx(),
+                        center = center,
+                        style = Stroke(width = 0.9.dp.toPx()),
+                    )
+                }
                 if (isHighHigh) {
                     drawCircle(
                         color = ScatterGold,
@@ -353,8 +373,9 @@ private fun ScatterPlot(
                     )
                 }
                 if (zoom >= 6f) {
+                    val suffix = if (stack.size > 1) " 等${stack.size}首" else ""
                     val label = TextUtils.ellipsize(
-                        record.songName,
+                        record.songName + suffix,
                         namePaint,
                         108.dp.toPx(),
                         TextUtils.TruncateAt.END,
@@ -375,8 +396,9 @@ private fun ScatterPlot(
             }
 
 
-        // Selected point: white ring plus crosshair.
-        selected?.let { record ->
+        // Selected point: white ring plus crosshair. All charts in the stack share
+        // the same coordinate, so one marker is enough.
+        selected.firstOrNull()?.let { record ->
             val center = Offset(
                 sx(geo.xOf(record.difficulty)),
                 sy(geo.yOf(record.accuracy)),
@@ -614,7 +636,7 @@ private fun ScatterSummary(points: List<ScoreRecord>) {
 }
 
 @Composable
-private fun SelectedChart(record: ScoreRecord) {
+private fun SelectedCharts(records: List<ScoreRecord>) {
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     Column(
@@ -625,15 +647,12 @@ private fun SelectedChart(record: ScoreRecord) {
             .padding(horizontal = 12.dp, vertical = 9.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(8.dp)
-                    .clip(CircleShape)
-                    .background(difficultyBadgeColor(record.rank)),
-            )
-            Spacer(Modifier.width(6.dp))
             Text(
-                record.songName,
+                if (records.size > 1) {
+                    "同一坐标 · ${records.size} 首谱面"
+                } else {
+                    records.first().songName
+                },
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Medium,
                 color = onSurface,
@@ -644,11 +663,41 @@ private fun SelectedChart(record: ScoreRecord) {
             Text("点击空白取消", fontSize = 9.sp, color = secondary)
         }
         Spacer(Modifier.height(4.dp))
-        Text(
-            "${record.rank} ${String.format(Locale.US, "%.1f", record.difficulty)} · " +
-                "${record.score} · ${String.format(Locale.US, "%.2f%%", record.accuracy)}",
-            fontSize = 11.sp,
-            color = secondary,
-        )
+        if (records.size == 1) {
+            val record = records.first()
+            Text(
+                "${record.rank} ${String.format(Locale.US, "%.1f", record.difficulty)} · " +
+                    "${record.score} · ${String.format(Locale.US, "%.2f%%", record.accuracy)}",
+                fontSize = 11.sp,
+                color = secondary,
+            )
+        } else {
+            records.sortedByDescending { it.score }.forEachIndexed { index, record ->
+                if (index > 0) Spacer(Modifier.height(3.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(difficultyBadgeColor(record.rank)),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        record.songName,
+                        fontSize = 11.sp,
+                        color = onSurface,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        "${record.rank} ${String.format(Locale.US, "%.1f", record.difficulty)} · ${record.score}",
+                        fontSize = 10.sp,
+                        color = secondary,
+                    )
+                }
+            }
+        }
     }
 }
