@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Delete
@@ -57,7 +58,7 @@ internal fun StorageScreen(
     onBack: () -> Unit,
     liquidGlass: Boolean,
     hasBackground: Boolean,
-    backdrop: Backdrop?,
+    backdrop: Backdrop,
 ) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
@@ -66,14 +67,13 @@ internal fun StorageScreen(
     LaunchedEffect(refresh) {
         usage = withContext(Dispatchers.IO) {
             val charts = ChartRepository.get(context)
-            val updates = File(context.cacheDir, "updates")
             CacheUsage(
                 chartBytes = charts.cachedBytes(),
                 chartCount = charts.cachedCount(),
                 coverBytes = CoverRepository.cachedBytes(context),
                 coverCount = CoverRepository.cachedCount(context),
-                updateBytes = directoryBytes(updates),
-                updateCount = updates.listFiles()?.size ?: 0,
+                updateBytes = directoryBytes(File(context.cacheDir, "updates")),
+                updateCount = File(context.cacheDir, "updates").listFiles()?.size ?: 0,
             )
         }
     }
@@ -171,7 +171,9 @@ internal fun StorageScreen(
 
             item {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(

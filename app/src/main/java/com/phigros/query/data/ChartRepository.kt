@@ -1,6 +1,7 @@
 package com.phigros.query.data
 
 import android.content.Context
+import android.net.Uri
 import android.util.LruCache
 import java.io.File
 import java.net.HttpURLConnection
@@ -10,69 +11,88 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** Result of loading a chart file for the preview tab. */
-sealed class ChartLoadResult {
-    class Success(val chart: ChartPreview, val fromCache: Boolean) : ChartLoadResult()
-    class Failure(val message: String) : ChartLoadResult()
+/** Outcome of one chart file request. */
+sealed interface ChartLoadResult {
+    class Success(val chart: ChartPreview, val fromCache: Boolean) : ChartLoadResult
+    class Failure(val message: String) : ChartLoadResult
 }
 
 /**
- * Fetches the official chart file of one song difficulty from
- * [7aGiven/Phigros_Resource](https://github.com/7aGiven/Phigros_Resource) and
- * keeps it on disk, so previewing a chart twice works offline.
+ * Source of the chart files used by the preview.
+ *
+ * The official chart JSON (one file per song and difficulty) comes from the
+ * `chart` branch of 7aGiven/Phigros_Resource. That repository is hosted on
+ * GitHub only, so the download is attempted through several mirrors in order
+ * of availability, and every chart is cached on disk afterwards: a difficulty
+ * is downloaded once and then previews offline.
  */
 class ChartRepository private constructor(private val context: Context) {
 
-    private val memory = LruCache<String, ChartPreview>(3)
+    private val memory = object : LruCache<String, ChartPreview>(MEMORY_ENTRIES) {
+        override fun sizeOf(key: String, value: ChartPreview): Int = 1
+    }
 
-    suspend fun load(songId: String, rank: String): ChartLoadResult = withContext(Dispatchers.IO) {
+    /**
+     * Loads the chart of [songId] / [rank]. Parsing happens on the IO
+     * dispatcher; [refresh] ignores a cached file so a broken download can be
+     * retried.
+     */
+    suspend fun load(
+        songId: String,
+        rank: String,
+        refresh: Boolean = false,
+    ): ChartLoadResult = withContext(Dispatchers.IO) {
         val key = cacheKey(songId, rank)
-        memory.get(key)?.let { return@withContext ChartLoadResult.Success(it, fromCache = true) }
+        if (!refresh) memory.get(key)?.let { return@withContext ChartLoadResult.Success(it, true) }
 
         val file = cacheFile(key)
-        val cached = runCatching { file.takeIf { it.isFile }?.readText() }.getOrNull()
-        val cachedChart = cached?.let { ChartPreview.parse(it) }
-        if (cachedChart != null) {
-            memory.put(key, cachedChart)
-            return@withContext ChartLoadResult.Success(cachedChart, fromCache = true)
+        if (!refresh && file.isFile) {
+            parse(songId, rank, file.readText())?.let {
+                memory.put(key, it)
+                return@withContext ChartLoadResult.Success(it, true)
+            }
+            // A truncated or outdated file would fail forever; drop it.
+            runCatching { file.delete() }
         }
 
-        val body = download(songId, rank)
-            ?: return@withContext ChartLoadResult.Failure("谱面下载失败，请检查网络后重试")
-        val chart = ChartPreview.parse(body)
-            ?: return@withContext ChartLoadResult.Failure("谱面解析失败")
-
-        runCatching {
-            cacheDirectory().mkdirs()
-            file.writeText(body)
-        }
-        memory.put(key, chart)
-        ChartLoadResult.Success(chart, fromCache = false)
-    }
-
-    private fun download(songId: String, rank: String): String? {
-        val path = "${songId}.0/${rank.uppercase(Locale.ROOT)}.json"
+        val id = songId.removeSuffix(".0")
+        var notFound = true
         for (mirror in MIRRORS) {
-            val body = runCatching { request(mirror + path) }.getOrNull()
-            if (body != null && body.contains("judgeLineList")) return body
+            val url = mirror
+                .replace("{id}", Uri.encode(id))
+                .replace("{rank}", rank.uppercase(Locale.ROOT))
+            when (val download = download(url)) {
+                is Download.Success -> {
+                    val chart = parse(songId, rank, download.text)
+                    if (chart == null) {
+                        notFound = false
+                        continue
+                    }
+                    file.parentFile?.mkdirs()
+                    runCatching { file.writeText(download.text) }
+                    memory.put(key, chart)
+                    return@withContext ChartLoadResult.Success(chart, false)
+                }
+                Download.NotFound -> Unit
+                Download.Error -> notFound = false
+            }
         }
-        return null
+        if (!notFound && file.isFile) {
+            // The refresh failed, but the cached copy is still usable.
+            parse(songId, rank, file.readText())?.let {
+                memory.put(key, it)
+                return@withContext ChartLoadResult.Success(it, true)
+            }
+        }
+        if (notFound) {
+            ChartLoadResult.Failure("该难度没有可用的谱面文件。")
+        } else {
+            ChartLoadResult.Failure("谱面文件获取失败，请检查网络后重试。")
+        }
     }
 
-    private fun request(url: String): String? {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 20_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "PhiView")
-        }
-        return try {
-            if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
-            connection.inputStream.bufferedReader().use { it.readText() }
-        } finally {
-            connection.disconnect()
-        }
-    }
+    private fun parse(songId: String, rank: String, text: String): ChartPreview? =
+        runCatching { ChartPreviewParser.parse(songId, rank, text) }.getOrNull()
 
     private fun cacheKey(songId: String, rank: String): String =
         "${songId.removeSuffix(".0")}|${rank.uppercase(Locale.ROOT)}"
@@ -92,25 +112,64 @@ class ChartRepository private constructor(private val context: Context) {
 
     fun cachedCount(): Int = cacheDirectory().listFiles()?.size ?: 0
 
-    /** Drops the in-memory charts and the downloaded files. */
-    fun clearCache() {
+    /** Drops the in-memory charts and the downloaded files; returns whether anything was removed. */
+    fun clearCache(): Boolean {
         memory.evictAll()
-        cacheDirectory().deleteRecursively()
+        return cacheDirectory().deleteRecursively()
     }
 
+    private sealed interface Download {
+        class Success(val text: String) : Download
+        object NotFound : Download
+        object Error : Download
+    }
+
+    private fun download(url: String): Download = runCatching {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        connection.connectTimeout = 8_000
+        connection.readTimeout = 20_000
+        connection.instanceFollowRedirects = true
+        connection.setRequestProperty("User-Agent", "PhiView/1.1")
+        try {
+            when (connection.responseCode) {
+                in 200..299 -> {
+                    // A chart file is roughly 0.2–1.5 MB; a much larger body is
+                    // not a chart (usually a proxy error page).
+                    if (connection.contentLengthLong > MAX_BYTES) return@runCatching Download.Error
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    if (bytes.size > MAX_BYTES) return@runCatching Download.Error
+                    val text = String(bytes, Charsets.UTF_8)
+                    if (text.startsWith("404")) Download.NotFound else Download.Success(text)
+                }
+                404 -> Download.NotFound
+                else -> Download.Error
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }.getOrDefault(Download.Error)
+
     companion object {
+        private const val MEMORY_ENTRIES = 3
+        private const val MAX_BYTES = 12 * 1024 * 1024
+
+        private const val RAW =
+            "https://raw.githubusercontent.com/7aGiven/Phigros_Resource/refs/heads/chart/{id}.0/{rank}.json"
+
+        /** jsDelivr first (usually reachable in and out of China), then GitHub proxies. */
         private val MIRRORS = listOf(
-            "https://cdn.jsdelivr.net/gh/7aGiven/Phigros_Resource@chart/",
-            "https://ghfast.top/https://raw.githubusercontent.com/7aGiven/Phigros_Resource/chart/",
-            "https://gh-proxy.com/https://raw.githubusercontent.com/7aGiven/Phigros_Resource/chart/",
-            "https://raw.githubusercontent.com/7aGiven/Phigros_Resource/chart/",
+            "https://gcore.jsdelivr.net/gh/7aGiven/Phigros_Resource@chart/{id}.0/{rank}.json",
+            "https://ghfast.top/$RAW",
+            "https://gh-proxy.com/$RAW",
+            RAW,
         )
 
         @Volatile
         private var instance: ChartRepository? = null
 
-        fun get(context: Context): ChartRepository = instance ?: synchronized(this) {
-            instance ?: ChartRepository(context.applicationContext).also { instance = it }
-        }
+        fun get(context: Context): ChartRepository =
+            instance ?: synchronized(this) {
+                instance ?: ChartRepository(context.applicationContext).also { instance = it }
+            }
     }
 }

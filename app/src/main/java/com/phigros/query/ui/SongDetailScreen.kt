@@ -92,6 +92,7 @@ internal fun SongDetailScreen(
     }
     val tagDb = remember { TagDatabase(context.applicationContext) }
     var showViewer by remember { mutableStateOf(false) }
+    // 0 = overview, 1 = chart preview.
     var tab by remember(song.id) { mutableStateOf(0) }
 
     BackHandler { onBack() }
@@ -128,15 +129,7 @@ internal fun SongDetailScreen(
                 )
             }
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                DetailTab("概览", selected = tab == 0, modifier = Modifier.weight(1f)) { tab = 0 }
-                DetailTab("谱面预览", selected = tab == 1, modifier = Modifier.weight(1f)) { tab = 1 }
-            }
+            SongDetailTabs(selected = tab, onSelect = { tab = it })
 
             if (tab == 0) {
                 Column(
@@ -177,15 +170,11 @@ internal fun SongDetailScreen(
                     Spacer(Modifier.height(24.dp))
                 }
             } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    ChartPreviewTab(song)
-                    Spacer(Modifier.height(24.dp))
-                }
+                ChartPreviewTab(
+                    song = song,
+                    records = records,
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
     }
@@ -194,32 +183,6 @@ internal fun SongDetailScreen(
         CoverViewerDialog(
             song = song,
             onDismiss = { showViewer = false },
-        )
-    }
-}
-
-/** Segmented tab used to switch between the overview and the chart preview. */
-@Composable
-private fun DetailTab(
-    label: String,
-    selected: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val scheme = MiuixTheme.colorScheme
-    Row(
-        modifier = modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) scheme.primary else scheme.secondaryContainer)
-            .clickable(onClick = onClick)
-            .padding(vertical = 9.dp),
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) scheme.onPrimary else scheme.onSurface,
         )
     }
 }

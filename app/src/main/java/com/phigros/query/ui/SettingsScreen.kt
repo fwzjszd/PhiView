@@ -926,6 +926,27 @@ private val licenseEntries = listOf(
         url = "https://github.com/7aGiven/PhigrosLibrary",
     ),
     InfoEntry(
+        name = "Phigros_Resource",
+        tag = "GPL-3.0",
+        description = "官方谱面文件，用于曲目详情页的谱面预览。",
+        credit = "Copyright © 7aGiven",
+        url = "https://github.com/7aGiven/Phigros_Resource",
+    ),
+    InfoEntry(
+        name = "sim-phi",
+        tag = "GPL-3.0",
+        description = "谱面判定线 / 音符定位算法参考。",
+        credit = "Copyright © lchzh3473",
+        url = "https://github.com/lchzh3473/sim-phi",
+    ),
+    InfoEntry(
+        name = "Phigros 官方音符材质",
+        tag = "版权归 Pigeon Games",
+        description = "谱面预览中 Tap / Drag / Flick 的贴图。",
+        credit = "Provided via PhiStudio-Rust skin pack",
+        url = "https://github.com/BigCamper68/PhiStudio-Rust",
+    ),
+    InfoEntry(
         name = "phi-plugin-ill",
         tag = "未声明许可",
         description = "曲绘资源。",
@@ -983,6 +1004,13 @@ private val apiEntries = listOf(
         description = "加载曲绘图片。",
         credit = "jsdelivr · raw.githubusercontent.com · ghfast.top / gh-proxy.com",
         url = "https://github.com/Catrong/phi-plugin-ill",
+    ),
+    InfoEntry(
+        name = "谱面文件",
+        tag = "HTTPS",
+        description = "曲目详情页的谱面预览，首次查看某难度时下载官方谱面 JSON 并缓存。",
+        credit = "7aGiven/Phigros_Resource · chart 分支（jsdelivr / raw.githubusercontent.com / ghfast.top / gh-proxy.com）",
+        url = "https://github.com/7aGiven/Phigros_Resource/tree/chart",
     ),
     InfoEntry(
         name = "GitHub Releases API",

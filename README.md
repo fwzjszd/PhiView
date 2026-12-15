@@ -17,6 +17,7 @@
 - 展示 RKS、Best 30、φ（All Perfect）数量、FC 数量与难度统计
 - 根据历史云存档绘制 RKS 增长曲线
 - 基于社区标签数据生成 B30 能力雷达与单谱 RKS 分布
+- 曲目详情页新增「谱面预览」：下载官方谱面 JSON，查看判定线、音符分布与物量
 - 将概览页一键导出为高清长图
 - 自定义主题、字体颜色、背景图与液态玻璃参数
 
@@ -41,6 +42,15 @@
 - **长图导出**：将概览页逐屏截图并拼接为长图（最高 2 倍分辨率），保存到系统相册。
 - **曲绘加载**：从 phi-plugin-ill 镜像按可用性依次尝试，带内存 / 磁盘缓存。
 
+### 谱面预览
+
+- **曲目详情页新增一个 Tab**：概览与谱面预览之间切换，不影响原有的定数、谱师与标签信息。
+- **官方谱面数据**：按曲目 key 与难度下载游戏原始谱面 JSON（7aGiven/Phigros_Resource 的 `chart` 分支），首次查看某难度时下载一次并缓存到本地，之后离线可看。
+- **可滚动的谱面画面**：按 BPM 与流动速度事件还原判定线位置、旋转与显隐，绘制 Tap / Drag / Hold / Flick 的位置与长度。
+- **官方音符材质**：Tap / Drag / Flick / Hold 使用游戏原生贴图（PigeonGames），屏幕可视区域以边框标出、框外压暗。
+- **4.0.0 噪域**：解析 `blockAreaList`，按四个时间点与移动 / 缩放 / 旋转关键帧还原遮挡视线的噪域方块。
+- **时间轴**：上下拖动浏览谱面、拖动进度条定位、播放键按真实速度滚动，附带物量与 BPM 信息。
+
 ### 外观与个性化
 
 - 主题模式：跟随系统 / 日间 / 夜间
@@ -48,6 +58,11 @@
 - 自定义背景图：支持裁剪、高斯模糊与黑色蒙版调节
 - 液态玻璃：Android 13+ 可用，可对各场景（首页卡片、设置卡片、子页面、底栏、分段选择器）单独开关，并提供参数调校实验室
 - 不支持液态玻璃的系统会保持实心样式；低内存设备自动应用省电玻璃预设
+
+### 缓存管理
+
+- 设置页新增「缓存管理」子页面，分别显示谱面缓存、曲绘缓存与更新安装包的占用大小。
+- 支持按类别清除或一键清除全部缓存，清除只删文件，不影响已保存的成绩与设置。
 
 ## 页面结构
 
@@ -97,12 +112,14 @@ AppRoot
 │       │   │   │   ├── SaveParser.kt        存档解压 / AES 解密 / 二进制解析
 │       │   │   │   ├── SongDatabase.kt      曲目与定数数据（内置 + 远程补齐）
 │       │   │   │   ├── ChartTags.kt         标签数据与 B30 分析算法
+│       │   │   │   ├── ChartPreview.kt      官方谱面 JSON 解析与预览数据模型
+│       │   │   │   ├── ChartRepository.kt   谱面文件下载、镜像回退与缓存
 │       │   │   │   ├── CoverRepository.kt   曲绘下载与缓存
 │       │   │   │   ├── SettingsStore.kt     偏好设置
 │       │   │   │   ├── Models.kt            数据模型
 │       │   │   │   └── QrCode.kt            登录二维码生成
 │       │   │   ├── glass/                   液态玻璃能力探测、参数与场景
-│       │   │   └── ui/                      各页面与通用组件
+│       │   │   └── ui/                      各页面与通用组件（StorageScreen 缓存管理、ChartPreviewTab 谱面预览）
 │       │   └── res/
 │       │       ├── raw/songinfo.tsv         内置曲目定数表
 │       │       ├── raw/chart_tags.json      社区标签快照
@@ -198,6 +215,7 @@ QueryResult → Compose UI 渲染
 | 曲目定数 | 内置 `songinfo.tsv` | 构建时生成；缺失新曲时从 phi-plugin `info.csv` 远程补齐并缓存 |
 | 谱面标签 | 内置 `chart_tags.json` | 社区投票快照，随版本更新 |
 | 曲绘 | Catrong/phi-plugin-ill | 多镜像按可用性回退，本地磁盘缓存 |
+| 谱面文件 | 7aGiven/Phigros_Resource（`chart` 分支） | 曲目详情页预览用；首次查看某难度时下载并缓存，单文件约 0.2–1.5 MB |
 | 存档 | TapTap 云存档 | 经 Session Token 直接读取 |
 
 ## 构建与运行
@@ -239,7 +257,7 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 - 仅申请 `INTERNET` 权限
 - Token 保存在本机 SharedPreferences，不上传到任何第三方服务器
-- 所有网络请求（TapTap、LeanCloud、曲绘 CDN、标签/定数数据）均由设备直接发起
+- 所有网络请求（TapTap、LeanCloud、曲绘 CDN、谱面文件、标签/定数数据）均由设备直接发起
 - 应用不收集、不上报任何统计数据
 - `android:allowBackup="false"`，避免云备份泄露 Token
 
@@ -249,6 +267,9 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 - [catrong/phi-plugin](https://github.com/Catrong/phi-plugin)：存档解析、标签分析与曲库数据参考（GPL-3.0）
 - [7aGiven/PhigrosLibrary](https://github.com/7aGiven/PhigrosLibrary)：存档结构与解析参考（GPL-3.0）
+- [7aGiven/Phigros_Resource](https://github.com/7aGiven/Phigros_Resource)：官方谱面 JSON 文件（GPL-3.0）
+- [lchzh3473/sim-phi](https://github.com/lchzh3473/sim-phi)：谱面流动速度、判定线定位与旋转算法参考（GPL-3.0）
+- [BigCamper68/PhiStudio-Rust](https://github.com/BigCamper68/PhiStudio-Rust)：谱面预览使用的官方音符材质（版权归 Pigeon Games 所有）
 - [Yukonga/miuix](https://github.com/Yukonga/miuix)：界面框架与组件库（Apache-2.0）
 - [Kyant0/AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass) / shapes：液态玻璃与连续圆角（Apache-2.0）
 - ZXing：二维码生成（Apache-2.0）
@@ -262,7 +283,7 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 版本信息
 
-- 当前版本：`1.1.10`（versionCode 85）
+- 当前版本：`1.1.11`（versionCode 91）
 - 包名：`com.phigros.query`
 - 项目名：`PhiView`
 

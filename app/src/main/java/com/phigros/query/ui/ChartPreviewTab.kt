@@ -4,8 +4,10 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,16 +19,20 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -36,18 +42,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.Matrix
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -65,18 +66,343 @@ import com.phigros.query.data.ChartRepository
 import com.phigros.query.data.NoteType
 import com.phigros.query.data.PreviewBlockArea
 import com.phigros.query.data.PreviewNote
+import com.phigros.query.data.ScoreRecord
 import com.phigros.query.data.SongInfo
-import java.util.Locale
-import kotlin.math.abs
-import kotlin.math.roundToInt
 import kotlinx.coroutines.isActive
+import java.util.Locale
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
+/** Overview / chart preview switch shown under the song detail title. */
+@Composable
+internal fun SongDetailTabs(
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .padding(3.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+    ) {
+        listOf("概览", "谱面预览").forEachIndexed { index, label ->
+            val active = index == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) StateAccent else Color.Transparent)
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    fontSize = 13.sp,
+                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (active) Color.White else onSurface.copy(alpha = 0.7f),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Chart preview tab of the song detail page.
+ *
+ * Charts are fetched from the official chart JSON source (see
+ * [ChartRepository]) the first time a difficulty is opened and then cached, so
+ * the page also works offline.
+ */
+@Composable
+internal fun ChartPreviewTab(
+    song: SongInfo,
+    records: List<ScoreRecord>,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+
+    val played = remember(records, song.id) {
+        records.filter { it.songId.removeSuffix(".0") == song.id }.associateBy { it.rank }
+    }
+    val ranks = remember(song, played) {
+        SearchRanks.filter { song.difficulties.containsKey(it) || played.containsKey(it) }
+    }
+    var rank by remember(song.id) { mutableStateOf(ranks.lastOrNull() ?: "IN") }
+    // Bumped by the retry / refresh buttons; any value above zero bypasses the
+    // cached chart file so a broken download can be fetched again.
+    var refresh by remember(song.id) { mutableStateOf(0) }
+    var result by remember(song.id, rank) { mutableStateOf<ChartLoadResult?>(null) }
+
+    LaunchedEffect(song.id, rank, refresh) {
+        result = null
+        result = ChartRepository.get(context).load(song.id, rank, refresh = refresh > 0)
+    }
+
+    Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        if (ranks.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "暂无可用谱面。",
+                    fontSize = 12.sp,
+                    color = secondary,
+                )
+            }
+            return@Column
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ranks.forEach { item ->
+                ChartRankChip(
+                    rank = item,
+                    constant = song.difficulties[item],
+                    selected = item == rank,
+                    onClick = { if (item != rank) rank = item },
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+
+        when (val state = result) {
+            null -> ChartLoading(Modifier.weight(1f))
+            is ChartLoadResult.Failure -> ChartMessage(
+                message = state.message,
+                onRetry = { refresh++ },
+                modifier = Modifier.weight(1f),
+            )
+            is ChartLoadResult.Success -> ChartPlayer(
+                chart = state.chart,
+                fromCache = state.fromCache,
+                onRefresh = { refresh++ },
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChartRankChip(
+    rank: String,
+    constant: Double?,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val color = difficultyBadgeColor(rank)
+    Row(
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(if (selected) color else MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .border(
+                width = 1.dp,
+                color = if (selected) Color.Transparent else onSurface.copy(alpha = 0.08f),
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 13.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = rank,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) Color.White else onSurface.copy(alpha = 0.72f),
+        )
+        if (constant != null && constant > 0) {
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = String.format(Locale.US, "%.1f", constant),
+                fontSize = 10.sp,
+                color = if (selected) Color.White.copy(alpha = 0.85f) else onSurface.copy(alpha = 0.55f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChartLoading(modifier: Modifier = Modifier) {
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(26.dp),
+                color = StateAccent,
+                strokeWidth = 2.5.dp,
+            )
+            Spacer(Modifier.height(10.dp))
+            Text(
+                text = "正在获取谱面文件…",
+                fontSize = 12.sp,
+                color = secondary,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ChartMessage(
+    message: String,
+    onRetry: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.padding(horizontal = 24.dp),
+        ) {
+            Text(
+                text = message,
+                fontSize = 12.sp,
+                color = secondary,
+                textAlign = TextAlign.Center,
+            )
+            Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(StateAccent)
+                    .clickable(onClick = onRetry)
+                    .padding(horizontal = 20.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    text = "重试",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.White,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChartPlayer(
+    chart: ChartPreview,
+    fromCache: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val textures = rememberNoteTextures()
+    val duration = chart.duration.coerceAtLeast(1f)
+    var time by remember(chart) { mutableFloatStateOf(0f) }
+    var playing by remember(chart) { mutableStateOf(false) }
+
+    // Playback: advance the preview clock with the frame callback so the
+    // scrolling matches real time without any audio playing.
+    LaunchedEffect(playing, chart) {
+        if (!playing) return@LaunchedEffect
+        var last = 0L
+        while (isActive) {
+            withFrameNanos { frame ->
+                if (last != 0L) {
+                    val next = time + (frame - last) / 1_000_000_000f
+                    if (next >= duration) {
+                        time = duration
+                        playing = false
+                    } else {
+                        time = next
+                    }
+                }
+                last = frame
+            }
+        }
+    }
+
+    Column(modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(ChartBackground)
+                .pointerInput(chart) {
+                    detectVerticalDragGestures { _, dragAmount ->
+                        playing = false
+                        val delta = dragAmount / size.height * SECONDS_PER_SCREEN
+                        time = (time - delta).coerceIn(0f, duration)
+                    }
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures) }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { playing = !playing }) {
+                Icon(
+                    imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (playing) "暂停" else "播放",
+                    tint = onSurface,
+                )
+            }
+            Text(
+                text = "${formatClock(time)} / ${formatClock(duration)}",
+                fontSize = 12.sp,
+                color = secondary,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "物量 ${chart.noteCount} · BPM ${formatBpm(chart.bpm)}",
+                fontSize = 11.sp,
+                color = secondary,
+            )
+            IconButton(onClick = onRefresh) {
+                Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = "重新下载谱面",
+                    tint = secondary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        Slider(
+            value = time,
+            onValueChange = {
+                playing = false
+                time = it
+            },
+            valueRange = 0f..duration,
+            modifier = Modifier.fillMaxWidth(),
+            colors = SliderDefaults.colors(
+                thumbColor = StateAccent,
+                activeTrackColor = StateAccent,
+                inactiveTrackColor = onSurface.copy(alpha = 0.16f),
+            ),
+        )
+        Text(
+            text = if (fromCache) {
+                "框内为屏幕可视区域 · 上下拖动浏览谱面"
+            } else {
+                "框内为屏幕可视区域 · 上下拖动浏览谱面 · 首次预览需下载约 1 MB 谱面文件"
+            },
+            fontSize = 10.sp,
+            color = secondary.copy(alpha = 0.8f),
+        )
+    }
+}
+
 private val ChartBackground = Color(0xFF0C1017)
-private val NoiseEdge = Color(0xFFFF3346)
+private val NoiseBlockColor = Color(0xFF04070C)
+
+/** Scan lines drawn inside a noise field. */
+private const val NOISE_LINES = 24
 
 /**
  * Official note sprites (PigeonGames) as shipped by public renderers such as
@@ -87,22 +413,12 @@ private const val TAP_RATIO = 100f / 989f
 private const val DRAG_RATIO = 60f / 989f
 private const val FLICK_RATIO = 200f / 989f
 
-/** Note width as a fraction of the field width, matching the game. */
-private const val NOTE_WIDTH_RATIO = 0.135f
-
-/** One unit of chart distance, as used by sim-phi: 0.6 of the field height. */
-private const val UNIT_HEIGHT_RATIO = 0.6f
-
-/** Seconds of chart scrolled by one full-height drag. */
-private const val SECONDS_PER_SCREEN = 4f
-
 /** Official note sprites, decoded once per screen and reused by every frame. */
 private class NoteTextures(
     val tap: ImageBitmap?,
     val drag: ImageBitmap?,
     val flick: ImageBitmap?,
     val hold: ImageBitmap?,
-    val noise: ImageBitmap?,
 )
 
 @Composable
@@ -110,17 +426,16 @@ private fun rememberNoteTextures(): NoteTextures {
     val context = LocalContext.current
     return remember(context) {
         NoteTextures(
-            tap = loadTexture(context, R.drawable.note_click),
-            drag = loadTexture(context, R.drawable.note_drag),
-            flick = loadTexture(context, R.drawable.note_flick),
-            hold = loadTexture(context, R.drawable.note_hold, maxSize = 256),
-            noise = loadTexture(context, R.drawable.noise_field, maxSize = 512),
+            tap = loadNoteTexture(context, R.drawable.note_click),
+            drag = loadNoteTexture(context, R.drawable.note_drag),
+            flick = loadNoteTexture(context, R.drawable.note_flick),
+            hold = loadNoteTexture(context, R.drawable.note_hold, maxSize = 256),
         )
     }
 }
 
-/** Decodes a bundled sprite, downsampled so a frame never samples the full width. */
-private fun loadTexture(context: Context, resId: Int, maxSize: Int = 512): ImageBitmap? = runCatching {
+/** Decodes a bundled sprite, downsampled so a frame never samples the full 989 px width. */
+private fun loadNoteTexture(context: Context, resId: Int, maxSize: Int = 512): ImageBitmap? = runCatching {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeResource(context.resources, resId, bounds)
     var sample = 1
@@ -136,307 +451,135 @@ private fun loadTexture(context: Context, resId: Int, maxSize: Int = 512): Image
     )?.asImageBitmap()
 }.getOrNull()
 
-/** Chart preview with a difficulty picker; the tab used by the song detail page. */
-@Composable
-internal fun ChartPreviewTab(song: SongInfo, modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val ranks = remember(song) {
-        SearchRanks.filter { song.difficulties.containsKey(it) }
-            .ifEmpty { listOf("EZ", "HD", "IN") }
-    }
-    var rank by remember(song) {
-        mutableStateOf(ranks.maxByOrNull { song.difficulties[it] ?: 0.0 } ?: "IN")
-    }
-    var reloadKey by remember(song) { mutableIntStateOf(0) }
-    var result by remember(song.id, rank, reloadKey) { mutableStateOf<ChartLoadResult?>(null) }
+/** Seconds of chart scrolled by one full-height drag. */
+private const val SECONDS_PER_SCREEN = 2.5f
 
-    LaunchedEffect(song.id, rank, reloadKey) {
-        result = null
-        result = ChartRepository.get(context).load(song.id, rank)
-    }
+/** Scroll units visible from the judge line to the top of the preview. */
+private const val UNITS_PER_SCREEN = 6f
 
-    Column(modifier.fillMaxWidth()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ranks.forEach { item ->
-                RankChip(
-                    label = item,
-                    constant = song.difficulties[item],
-                    selected = item == rank,
-                    onClick = { rank = item },
-                )
-            }
-        }
-        Spacer(Modifier.height(12.dp))
-        when (val state = result) {
-            null -> ChartPlaceholder("正在加载谱面…")
-            is ChartLoadResult.Failure -> ChartPlaceholder(state.message) {
-                reloadKey++
-            }
-            is ChartLoadResult.Success -> ChartPlayer(
-                chart = state.chart,
-                fromCache = state.fromCache,
-                onReload = { reloadKey++ },
-            )
-        }
-    }
-}
+/** Fade-out time of a note that has already crossed its judge line. */
+private const val NOTE_FADE_SECONDS = 0.16f
 
-@Composable
-private fun RankChip(label: String, constant: Double?, selected: Boolean, onClick: () -> Unit) {
-    val scheme = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) scheme.primary else scheme.secondaryContainer)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) scheme.onPrimary else scheme.onSurface,
-        )
-        if (constant != null && constant > 0.0) {
-            Spacer(Modifier.width(5.dp))
-            Text(
-                text = String.format(Locale.US, "%.1f", constant),
-                fontSize = 12.sp,
-                color = if (selected) scheme.onPrimary.copy(alpha = 0.8f) else scheme.onSurfaceVariantSummary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ChartPlaceholder(message: String, onRetry: (() -> Unit)? = null) {
-    val scheme = MiuixTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(360.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(ChartBackground),
-        contentAlignment = Alignment.Center,
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(
-                text = message,
-                fontSize = 13.sp,
-                color = scheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
-            if (onRetry != null) {
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(scheme.secondaryContainer)
-                        .clickable(onClick = onRetry)
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Text("重试", fontSize = 13.sp, color = scheme.onSurface)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ChartPlayer(chart: ChartPreview, fromCache: Boolean, onReload: () -> Unit) {
-    val scheme = MiuixTheme.colorScheme
-    val textures = rememberNoteTextures()
-    val duration = chart.duration.coerceAtLeast(1f)
-    var time by remember(chart) { mutableFloatStateOf(0f) }
-    var playing by remember(chart) { mutableStateOf(false) }
-
-    LaunchedEffect(playing, chart) {
-        if (!playing) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (isActive) {
-            val now = withFrameNanos { it }
-            time = (time + (now - last) / 1_000_000_000f).coerceAtMost(duration)
-            last = now
-            if (time >= duration) {
-                playing = false
-                break
-            }
-        }
-    }
-
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(420.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(ChartBackground)
-            .pointerInput(chart) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    time = (time + dragAmount.y / size.height * SECONDS_PER_SCREEN)
-                        .coerceIn(0f, duration)
-                }
-            },
-    ) {
-        Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures) }
-    }
-
-    Spacer(Modifier.height(12.dp))
-
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = {
-            if (time >= duration) time = 0f
-            playing = !playing
-        }) {
-            Icon(
-                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                contentDescription = if (playing) "暂停" else "播放",
-                tint = scheme.onSurface,
-            )
-        }
-        Text(
-            text = "${formatTime(time)} / ${formatTime(duration)}",
-            fontSize = 12.sp,
-            color = scheme.onSurfaceVariantSummary,
-        )
-        Spacer(Modifier.weight(1f))
-        Text(
-            text = "物量 ${chart.noteCount} · BPM ${formatNumber(chart.bpm)}",
-            fontSize = 12.sp,
-            color = scheme.onSurfaceVariantSummary,
-        )
-        IconButton(onClick = onReload) {
-            Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = "重新加载谱面",
-                tint = scheme.onSurfaceVariantSummary,
-                modifier = Modifier.size(18.dp),
-            )
-        }
-    }
-
-    ChartProgress(
-        time = time,
-        duration = duration,
-        onSeek = { time = it; playing = false },
-    )
-
-    Spacer(Modifier.height(8.dp))
-    Text(
-        text = if (fromCache) {
-            "框内为屏幕可视区域 · 上下拖动浏览谱面"
-        } else {
-            "框内为屏幕可视区域 · 上下拖动浏览谱面 · 首次预览需下载约 1 MB 谱面文件"
-        },
-        fontSize = 11.sp,
-        color = scheme.onSurfaceVariantSummary,
-    )
-}
-
-@Composable
-private fun ChartProgress(time: Float, duration: Float, onSeek: (Float) -> Unit) {
-    val scheme = MiuixTheme.colorScheme
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(24.dp)
-            .pointerInput(duration) {
-                detectDragGestures { change, _ ->
-                    change.consume()
-                    onSeek((change.position.x / size.width).coerceIn(0f, 1f) * duration)
-                }
-            },
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(scheme.onSurface.copy(alpha = 0.12f)),
-        )
-        Box(
-            Modifier
-                .fillMaxWidth((time / duration).coerceIn(0f, 1f))
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(scheme.primary),
-        )
-    }
-}
-
-private fun formatTime(seconds: Float): String {
-    val total = seconds.roundToInt().coerceAtLeast(0)
-    return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
-}
-
-private fun formatNumber(value: Float): String =
-    if (abs(value - value.roundToInt()) < 0.05f) value.roundToInt().toString()
-    else String.format(Locale.US, "%.1f", value)
-
-/** Draws one frame: notes, then the 4.0.0 noise fields, then the screen frame. */
+/**
+ * Draws one frame of the chart: every judge line at its position for [time],
+ * with the notes of that line.
+ *
+ * Coordinates follow the official format: `moveX` is 0–1 across the field,
+ * `moveY` is 0–1 from bottom to top, `positionX` is about ±9 across the field
+ * and `floorPosition` is a scroll distance measured in judge line units.
+ */
 private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: NoteTextures) {
     val width = size.width
     val height = size.height
     if (width <= 0f || height <= 0f) return
 
+    val scaleX = width * 0.05625f
+    val scaleY = height / UNITS_PER_SCREEN
+    val noteWidth = width * 0.135f
     val lineStroke = 1.4.dp.toPx()
-    val noteWidth = width * NOTE_WIDTH_RATIO
-    val unitY = height * UNIT_HEIGHT_RATIO
 
     for (line in chart.lines) {
-        val x = width * line.x(time)
-        val y = height * (1f - line.y(time))
-        val alpha = line.alpha(time).coerceIn(0f, 1f)
-        if (alpha <= 0.01f) continue
-        val floor = line.floorAt(time)
+        val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
+        if (lineAlpha <= 0.02f) continue
 
-        rotate(degrees = -line.rotation(time), pivot = Offset(x, y)) {
-            line.notesAbove.forEach { note ->
+        val lineX = width * line.moveX(time)
+        val lineY = height - height * line.moveY(time)
+        val positionY = line.positionY(time)
+        // Charts store rotation in degrees; the canvas y axis points down, so
+        // the sign is flipped like the game does.
+        val degrees = -line.rotation(time)
+
+        rotate(degrees = degrees, pivot = Offset(lineX, lineY)) {
+            drawLine(
+                color = Color.White.copy(alpha = 0.45f * lineAlpha),
+                start = Offset(lineX - width, lineY),
+                end = Offset(lineX + width, lineY),
+                strokeWidth = lineStroke,
+            )
+            line.above.forEach { note ->
                 drawPreviewNote(
                     note = note,
                     above = true,
-                    lineX = x,
-                    lineY = y,
-                    floor = floor,
+                    lineX = lineX,
+                    lineY = lineY,
+                    positionY = positionY,
                     time = time,
-                    unitY = unitY,
+                    scaleX = scaleX,
+                    scaleY = scaleY,
                     noteWidth = noteWidth,
+                    lineAlpha = lineAlpha,
                     viewportWidth = width,
                     viewportHeight = height,
-                    lineAlpha = alpha,
                     textures = textures,
                 )
             }
-            line.notesBelow.forEach { note ->
+            line.below.forEach { note ->
                 drawPreviewNote(
                     note = note,
                     above = false,
-                    lineX = x,
-                    lineY = y,
-                    floor = floor,
+                    lineX = lineX,
+                    lineY = lineY,
+                    positionY = positionY,
                     time = time,
-                    unitY = unitY,
+                    scaleX = scaleX,
+                    scaleY = scaleY,
                     noteWidth = noteWidth,
+                    lineAlpha = lineAlpha,
                     viewportWidth = width,
                     viewportHeight = height,
-                    lineAlpha = alpha,
                     textures = textures,
                 )
             }
         }
+    }
+    chart.blockAreas.forEach { drawBlockArea(it, time) }
+    drawScreenFrame()
+}
 
-        drawLine(
-            color = Color.White.copy(alpha = 0.65f * alpha),
-            start = Offset(x - width, y),
-            end = Offset(x + width, y),
-            strokeWidth = lineStroke,
+/**
+ * Draws one noise field (`blockAreaList`): a dark glitch block drawn over the
+ * notes it covers, faded in by its own timestamps and moved / scaled / rotated
+ * by its keyframes.
+ */
+private fun DrawScope.drawBlockArea(area: PreviewBlockArea, time: Float) {
+    val alpha = area.alpha(time)
+    if (alpha <= 0.01f) return
+
+    val centerX = area.centerX(time) * size.width
+    val centerY = (1f - area.centerY(time)) * size.height
+    val rectWidth = (area.right - area.left) * size.width * area.scaleX(time)
+    val rectHeight = (area.top - area.bottom) * size.height * area.scaleY(time)
+    if (rectWidth <= 0f || rectHeight <= 0f) return
+
+    val left = centerX - rectWidth / 2f
+    val top = centerY - rectHeight / 2f
+    val anchor = Offset(
+        area.anchorX(time) * size.width,
+        (1f - area.anchorY(time)) * size.height,
+    )
+
+    rotate(degrees = -area.rotation(time), pivot = anchor) {
+        drawRect(
+            color = NoiseBlockColor.copy(alpha = 0.9f * alpha),
+            topLeft = Offset(left, top),
+            size = Size(rectWidth, rectHeight),
+        )
+        // A few static scan lines, enough to read the block as a noise field.
+        repeat(NOISE_LINES) { index ->
+            val ratio = ((index * 37) % NOISE_LINES) / NOISE_LINES.toFloat()
+            drawRect(
+                color = Color.White.copy(alpha = 0.05f * alpha),
+                topLeft = Offset(left, top + ratio * rectHeight),
+                size = Size(rectWidth, 1.dp.toPx()),
+            )
+        }
+        drawRect(
+            color = Color.White.copy(alpha = 0.10f * alpha),
+            topLeft = Offset(left, top),
+            size = Size(rectWidth, rectHeight),
+            style = Stroke(width = 1.dp.toPx()),
         )
     }
-
-    drawBlockAreas(chart.blockAreas, time, textures.noise)
-    drawScreenFrame()
 }
 
 private fun DrawScope.drawPreviewNote(
@@ -444,27 +587,47 @@ private fun DrawScope.drawPreviewNote(
     above: Boolean,
     lineX: Float,
     lineY: Float,
-    floor: Float,
+    positionY: Float,
     time: Float,
-    unitY: Float,
+    scaleX: Float,
+    scaleY: Float,
     noteWidth: Float,
+    lineAlpha: Float,
     viewportWidth: Float,
     viewportHeight: Float,
-    lineAlpha: Float,
     textures: NoteTextures,
 ) {
+    val isHold = note.type == NoteType.HOLD && note.hold > 0f
+    val tailTime = note.time + note.hold
+    val alpha = when {
+        note.type == NoteType.HOLD -> when {
+            time < note.time -> 1f
+            time > tailTime -> (1f - (time - tailTime) / NOTE_FADE_SECONDS).coerceAtLeast(0f)
+            else -> 1f
+        }
+        time <= note.time -> 1f
+        else -> (1f - (time - note.time) / NOTE_FADE_SECONDS).coerceAtLeast(0f)
+    } * lineAlpha
+    if (alpha <= 0.02f) return
+
+    var distance = (note.floorPosition - positionY) * note.speed
+    if (isHold && distance < 0f) {
+        // The head already crossed the line; the remaining body keeps shrinking.
+        distance = (note.time - time) * note.speed
+    }
+
+    // Notes above and below a judge line share the horizontal offset; they only
+    // differ in which side of the line they scroll on.
     val direction = if (above) -1f else 1f
-    val distance = (note.floorPosition - floor) * note.speed
-    val centerY = lineY + direction * distance * unitY
-    if (centerY < -viewportHeight * 0.35f || centerY > viewportHeight * 1.3f) return
+    val centerX = lineX + scaleX * note.x
+    val centerY = lineY + direction * scaleY * distance
+    val holdLength = if (isHold) scaleY * note.hold * note.speed else 0f
+    val tailY = centerY + direction * holdLength
 
-    val noteTime = note.time
-    val fadeIn = ((time - (noteTime - SECONDS_PER_SCREEN)) / 0.15f).coerceIn(0f, 1f)
-    val alpha = fadeIn * lineAlpha
-    if (alpha <= 0.01f) return
-
-    val centerX = lineX + (note.positionX - 0.5f) * 2f * 0.85f * viewportWidth * 0.5f
-    if (centerX < -viewportWidth * 0.5f || centerX > viewportWidth * 1.5f) return
+    // The line plane is rotated, so only notes farther than the screen diagonal
+    // can be culled safely.
+    val reach = kotlin.math.hypot(viewportWidth, viewportHeight) + holdLength
+    if (kotlin.math.abs(distance) * scaleY > reach) return
 
     when (note.type) {
         NoteType.TAP -> drawNoteSprite(textures.tap, centerX, centerY, noteWidth, noteWidth * TAP_RATIO, alpha)
@@ -476,17 +639,8 @@ private fun DrawScope.drawPreviewNote(
             noteWidth * 0.92f * DRAG_RATIO,
             alpha,
         )
-        NoteType.FLICK -> drawNoteSprite(
-            textures.flick,
-            centerX,
-            centerY,
-            noteWidth,
-            noteWidth * FLICK_RATIO,
-            alpha,
-        )
+        NoteType.FLICK -> drawNoteSprite(textures.flick, centerX, centerY, noteWidth, noteWidth * FLICK_RATIO, alpha)
         NoteType.HOLD -> {
-            val tailDistance = (note.floorPosition + note.holdSeconds * note.speed - floor) * note.speed
-            val tailY = lineY + direction * tailDistance * unitY
             drawHoldSprite(
                 image = textures.hold,
                 centerX = centerX,
@@ -514,7 +668,7 @@ private fun DrawScope.drawHoldSprite(
     alpha: Float,
     above: Boolean,
 ) {
-    val length = abs(tailY - headY)
+    val length = kotlin.math.abs(tailY - headY)
     if (image == null || width <= 0f || length < 1f) return
     val top = minOf(headY, tailY)
     if (above) {
@@ -527,6 +681,7 @@ private fun DrawScope.drawHoldSprite(
     }
 }
 
+/** Blits an official note sprite into the rect centred on ([centerX], [centerY]). */
 private fun DrawScope.drawNoteSprite(
     image: ImageBitmap?,
     centerX: Float,
@@ -552,7 +707,10 @@ private fun DrawScope.drawTextureRect(
         image = image,
         srcOffset = IntOffset.Zero,
         srcSize = IntSize(image.width, image.height),
-        dstOffset = IntOffset((centerX - width / 2f).roundToInt(), top.roundToInt()),
+        dstOffset = IntOffset(
+            (centerX - width / 2f).roundToInt(),
+            top.roundToInt(),
+        ),
         dstSize = IntSize(
             width.roundToInt().coerceAtLeast(1),
             height.roundToInt().coerceAtLeast(1),
@@ -563,84 +721,9 @@ private fun DrawScope.drawTextureRect(
 }
 
 /**
- * Draws the 4.0.0 noise fields: a red glitch texture clipped to the union of the
- * active blocks, minus every subtract block (which cuts holes), plus a bright
- * red rim. This is the mechanism that hides notes in game.
+ * Outlines the part of the preview that maps to the phone screen and dims the
+ * margin around it, so it is obvious where the visible play field ends.
  */
-private fun DrawScope.drawBlockAreas(areas: List<PreviewBlockArea>, time: Float, texture: ImageBitmap?) {
-    if (areas.isEmpty()) return
-    val visible = areas.filter { it.alpha(time) > 0.01f && !it.isSubtract }
-    if (visible.isEmpty()) return
-
-    var alpha = 0f
-    val path = Path()
-    var hasPath = false
-    visible.forEach { area ->
-        alpha = maxOf(alpha, area.alpha(time))
-        val blockPath = areaPath(area, time)
-        if (!hasPath) {
-            path.addPath(blockPath)
-            hasPath = true
-        } else {
-            path.op(path, blockPath, PathOperation.Union)
-        }
-    }
-    if (!hasPath) return
-
-    areas.filter { it.isSubtract && it.alpha(time) > 0.01f }.forEach { area ->
-        path.op(path, areaPath(area, time), PathOperation.Difference)
-    }
-
-    // Ready blocks blink before they turn solid.
-    val blinking = visible.any { area ->
-        area.isBlinking(time) && ((area.enableTime - time) / 0.5f * 3f).toInt() % 2 == 1
-    }
-    val blockAlpha = (if (blinking) alpha * 0.6f else alpha).coerceIn(0f, 1f)
-
-    if (texture != null) {
-        clipPath(path) {
-            drawImage(
-                image = texture,
-                srcOffset = IntOffset.Zero,
-                srcSize = IntSize(texture.width, texture.height),
-                dstOffset = IntOffset.Zero,
-                dstSize = IntSize(size.width.roundToInt(), size.height.roundToInt()),
-                alpha = 0.92f * blockAlpha,
-                filterQuality = FilterQuality.None,
-            )
-        }
-    }
-    drawPath(path, NoiseEdge.copy(alpha = 0.85f * blockAlpha), style = Stroke(width = 1.6.dp.toPx()))
-    drawPath(path, NoiseEdge.copy(alpha = 0.25f * blockAlpha), style = Stroke(width = 5.dp.toPx()))
-}
-
-/** Screen-space path of one block after its move / scale / rotate keyframes. */
-private fun DrawScope.areaPath(area: PreviewBlockArea, time: Float): Path {
-    val centerX = area.centerX(time) * size.width
-    val centerY = (1f - area.centerY(time)) * size.height
-    val blockWidth = (area.right - area.left) * size.width * area.scaleX(time)
-    val blockHeight = (area.top - area.bottom) * size.height * area.scaleY(time)
-    val path = Path()
-    path.addRect(
-        Rect(
-            offset = Offset(centerX - blockWidth / 2f, centerY - blockHeight / 2f),
-            size = Size(blockWidth, blockHeight),
-        ),
-    )
-    val rotation = area.rotation(time)
-    if (rotation != 0f) {
-        val anchor = Offset(area.anchorX(time) * size.width, (1f - area.anchorY(time)) * size.height)
-        val matrix = Matrix().apply {
-            translate(-anchor.x, -anchor.y)
-            rotateZ(-rotation)
-            translate(anchor.x, anchor.y)
-        }
-        path.transform(matrix)
-    }
-    return path
-}
-
-/** Outlines the part of the preview that maps to the phone screen and dims the margin. */
 private fun DrawScope.drawScreenFrame() {
     val inset = 10.dp.toPx()
     val left = inset
@@ -662,3 +745,15 @@ private fun DrawScope.drawScreenFrame() {
         style = Stroke(width = 1.2.dp.toPx()),
     )
 }
+
+private fun formatClock(seconds: Float): String {
+    val total = seconds.coerceAtLeast(0f).toInt()
+    return String.format(Locale.US, "%d:%02d", total / 60, total % 60)
+}
+
+private fun formatBpm(bpm: Float): String =
+    if (bpm % 1f == 0f) {
+        String.format(Locale.US, "%.0f", bpm)
+    } else {
+        String.format(Locale.US, "%.1f", bpm)
+    }
