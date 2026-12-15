@@ -46,6 +46,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageShader
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,7 +75,11 @@ import com.phigros.query.data.ScoreRecord
 import com.phigros.query.data.SongInfo
 import kotlinx.coroutines.isActive
 import java.util.Locale
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -399,10 +408,14 @@ private fun ChartPlayer(
 }
 
 private val ChartBackground = Color(0xFF0C1017)
-private val NoiseBlockColor = Color(0xFF04070C)
 
-/** Scan lines drawn inside a noise field. */
-private const val NOISE_LINES = 24
+// Palette of the Phigros 4.0.0 noise field: a red static sheet with a hot edge.
+private val BlockFillColor = Color(0xFFB42929)
+private val BlockEdgeColor = Color(0xFFFF5A5A)
+private val BlockGlowColor = Color(0xFFFF2F2F)
+
+/** Seconds a block blinks in its "ready" phase right before it activates. */
+private const val BLOCK_READY_SECONDS = 0.5f
 
 /**
  * Official note sprites (PigeonGames) as shipped by public renderers such as
@@ -413,12 +426,13 @@ private const val TAP_RATIO = 100f / 989f
 private const val DRAG_RATIO = 60f / 989f
 private const val FLICK_RATIO = 200f / 989f
 
-/** Official note sprites, decoded once per screen and reused by every frame. */
+/** Official note sprites plus the noise-field texture, decoded once per screen. */
 private class NoteTextures(
     val tap: ImageBitmap?,
     val drag: ImageBitmap?,
     val flick: ImageBitmap?,
     val hold: ImageBitmap?,
+    val noise: ImageBitmap?,
 )
 
 @Composable
@@ -430,6 +444,7 @@ private fun rememberNoteTextures(): NoteTextures {
             drag = loadNoteTexture(context, R.drawable.note_drag),
             flick = loadNoteTexture(context, R.drawable.note_flick),
             hold = loadNoteTexture(context, R.drawable.note_hold, maxSize = 256),
+            noise = loadNoteTexture(context, R.drawable.block_noise, maxSize = 256),
         )
     }
 }
@@ -461,29 +476,57 @@ private const val UNITS_PER_SCREEN = 6f
 private const val NOTE_FADE_SECONDS = 0.16f
 
 /**
+ * The on-screen rectangle that maps to the game's visible play field.
+ *
+ * Phigros renders at a fixed 880:520 landscape ratio (between 16:9 and 4:3)
+ * and crops whatever falls outside it. On a portrait screen the field is a
+ * landscape band centred vertically; notes outside it are still drawn but the
+ * framing pass dims them, reproducing the "view from outside the screen".
+ */
+private data class ChartField(val left: Float, val top: Float, val width: Float, val height: Float)
+
+private const val FIELD_ASPECT = 880f / 520f
+
+private fun chartField(width: Float, height: Float): ChartField {
+    // Fit the largest 880:520 rectangle inside the canvas.
+    var fieldWidth = width
+    var fieldHeight = width / FIELD_ASPECT
+    if (fieldHeight > height) {
+        fieldHeight = height
+        fieldWidth = height * FIELD_ASPECT
+    }
+    return ChartField(
+        left = (width - fieldWidth) / 2f,
+        top = (height - fieldHeight) / 2f,
+        width = fieldWidth,
+        height = fieldHeight,
+    )
+}
+
+/**
  * Draws one frame of the chart: every judge line at its position for [time],
  * with the notes of that line.
  *
  * Coordinates follow the official format: `moveX` is 0–1 across the field,
  * `moveY` is 0–1 from bottom to top, `positionX` is about ±9 across the field
  * and `floorPosition` is a scroll distance measured in judge line units.
+ * All of them are mapped onto [field], the game's visible landscape rectangle.
  */
 private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: NoteTextures) {
-    val width = size.width
-    val height = size.height
-    if (width <= 0f || height <= 0f) return
+    val field = chartField(size.width, size.height)
+    if (field.width <= 0f || field.height <= 0f) return
 
-    val scaleX = width * 0.05625f
-    val scaleY = height / UNITS_PER_SCREEN
-    val noteWidth = width * 0.135f
+    val scaleX = field.width * 0.05625f
+    val scaleY = field.height / UNITS_PER_SCREEN
+    val noteWidth = field.width * 0.135f
     val lineStroke = 1.4.dp.toPx()
 
     for (line in chart.lines) {
         val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
         if (lineAlpha <= 0.02f) continue
 
-        val lineX = width * line.moveX(time)
-        val lineY = height - height * line.moveY(time)
+        val lineX = field.left + field.width * line.moveX(time)
+        val lineY = field.top + field.height - field.height * line.moveY(time)
         val positionY = line.positionY(time)
         // Charts store rotation in degrees; the canvas y axis points down, so
         // the sign is flipped like the game does.
@@ -492,8 +535,8 @@ private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: Note
         rotate(degrees = degrees, pivot = Offset(lineX, lineY)) {
             drawLine(
                 color = Color.White.copy(alpha = 0.45f * lineAlpha),
-                start = Offset(lineX - width, lineY),
-                end = Offset(lineX + width, lineY),
+                start = Offset(lineX - field.width, lineY),
+                end = Offset(lineX + field.width, lineY),
                 strokeWidth = lineStroke,
             )
             line.above.forEach { note ->
@@ -508,8 +551,8 @@ private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: Note
                     scaleY = scaleY,
                     noteWidth = noteWidth,
                     lineAlpha = lineAlpha,
-                    viewportWidth = width,
-                    viewportHeight = height,
+                    viewportWidth = size.width,
+                    viewportHeight = size.height,
                     textures = textures,
                 )
             }
@@ -525,61 +568,122 @@ private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: Note
                     scaleY = scaleY,
                     noteWidth = noteWidth,
                     lineAlpha = lineAlpha,
-                    viewportWidth = width,
-                    viewportHeight = height,
+                    viewportWidth = size.width,
+                    viewportHeight = size.height,
                     textures = textures,
                 )
             }
         }
     }
-    chart.blockAreas.forEach { drawBlockArea(it, time) }
-    drawScreenFrame()
+    drawBlockAreas(chart.blockAreas, time, textures.noise, field)
+    drawScreenFrame(field)
+}
+
+/** Lifecycle phase of a noise field at a given time. */
+private enum class BlockPhase { HIDDEN, READY, ACTIVE, FADING }
+
+private fun PreviewBlockArea.phase(time: Float): BlockPhase = when {
+    time < appearTime || time >= disappearTime -> BlockPhase.HIDDEN
+    time >= enableTime && time < disableTime -> BlockPhase.ACTIVE
+    time >= enableTime - BLOCK_READY_SECONDS && time < enableTime -> BlockPhase.READY
+    time >= disableTime -> BlockPhase.FADING
+    else -> BlockPhase.HIDDEN
 }
 
 /**
- * Draws one noise field (`blockAreaList`): a dark glitch block drawn over the
- * notes it covers, faded in by its own timestamps and moved / scaled / rotated
- * by its keyframes.
+ * Draws all noise fields of one frame.
+ *
+ * Subtract blocks are never painted — they carve holes out of the other blocks
+ * so the notes underneath stay visible, matching `isSubtract` in the game.
+ * Normal blocks are a translucent red static sheet which hides notes below it
+ * while active, with a blinking "ready" phase just before activation.
  */
-private fun DrawScope.drawBlockArea(area: PreviewBlockArea, time: Float) {
-    val alpha = area.alpha(time)
-    if (alpha <= 0.01f) return
+private fun DrawScope.drawBlockAreas(
+    areas: List<PreviewBlockArea>,
+    time: Float,
+    noise: ImageBitmap?,
+    field: ChartField,
+) {
+    if (areas.isEmpty()) return
 
-    val centerX = area.centerX(time) * size.width
-    val centerY = (1f - area.centerY(time)) * size.height
-    val rectWidth = (area.right - area.left) * size.width * area.scaleX(time)
-    val rectHeight = (area.top - area.bottom) * size.height * area.scaleY(time)
-    if (rectWidth <= 0f || rectHeight <= 0f) return
+    // Union of all subtract blocks that are currently visible.
+    var holes: Path? = null
+    for (area in areas) {
+        if (!area.isSubtract || area.phase(time) == BlockPhase.HIDDEN) continue
+        val path = blockPath(area, time, field) ?: continue
+        holes = holes?.let { Path.combine(PathOperation.Union, it, path) } ?: path
+    }
 
-    val left = centerX - rectWidth / 2f
-    val top = centerY - rectHeight / 2f
-    val anchor = Offset(
-        area.anchorX(time) * size.width,
-        (1f - area.anchorY(time)) * size.height,
-    )
+    for (area in areas) {
+        if (area.isSubtract) continue
+        val phase = area.phase(time)
+        if (phase == BlockPhase.HIDDEN) continue
+        val path = blockPath(area, time, field) ?: continue
+        val visible = holes?.let { Path.combine(PathOperation.Difference, path, it) } ?: path
+        if (visible.isEmpty) continue
+        drawBlock(visible, area, phase, time, noise)
+    }
+}
 
-    rotate(degrees = -area.rotation(time), pivot = anchor) {
-        drawRect(
-            color = NoiseBlockColor.copy(alpha = 0.9f * alpha),
-            topLeft = Offset(left, top),
-            size = Size(rectWidth, rectHeight),
-        )
-        // A few static scan lines, enough to read the block as a noise field.
-        repeat(NOISE_LINES) { index ->
-            val ratio = ((index * 37) % NOISE_LINES) / NOISE_LINES.toFloat()
-            drawRect(
-                color = Color.White.copy(alpha = 0.05f * alpha),
-                topLeft = Offset(left, top + ratio * rectHeight),
-                size = Size(rectWidth, 1.dp.toPx()),
-            )
-        }
-        drawRect(
-            color = Color.White.copy(alpha = 0.10f * alpha),
-            topLeft = Offset(left, top),
-            size = Size(rectWidth, rectHeight),
-            style = Stroke(width = 1.dp.toPx()),
+/** Polygon (a rotated quad) of one block mapped into [field] at [time]. */
+private fun DrawScope.blockPath(area: PreviewBlockArea, time: Float, field: ChartField): Path? {
+    val centerX = field.left + area.centerX(time) * field.width
+    val centerY = field.top + (1f - area.centerY(time)) * field.height
+    val halfWidth = (area.right - area.left) * field.width * area.scaleX(time) / 2f
+    val halfHeight = (area.top - area.bottom) * field.height * area.scaleY(time) / 2f
+    if (halfWidth <= 0f || halfHeight <= 0f) return null
+
+    // The canvas y axis points down, so a counter-clockwise chart rotation
+    // becomes a negative canvas rotation, just like the judge lines.
+    val radians = Math.toRadians(-area.rotation(time).toDouble())
+    val cosAngle = cos(radians).toFloat()
+    val sinAngle = sin(radians).toFloat()
+    val cornersX = floatArrayOf(-halfWidth, halfWidth, halfWidth, -halfWidth)
+    val cornersY = floatArrayOf(-halfHeight, -halfHeight, halfHeight, halfHeight)
+
+    val path = Path()
+    for (index in 0 until 4) {
+        val x = centerX + cornersX[index] * cosAngle - cornersY[index] * sinAngle
+        val y = centerY + cornersX[index] * sinAngle + cornersY[index] * cosAngle
+        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    }
+    path.close()
+    return path
+}
+
+/** One block: animated red static fill, edge glow and blink while ready. */
+private fun DrawScope.drawBlock(
+    path: Path,
+    area: PreviewBlockArea,
+    phase: BlockPhase,
+    time: Float,
+    noise: ImageBitmap?,
+) {
+    val active = phase == BlockPhase.ACTIVE
+    val blink = if (phase == BlockPhase.READY) {
+        val progress = ((time - (area.enableTime - BLOCK_READY_SECONDS)) / BLOCK_READY_SECONDS)
+            .coerceIn(0f, 1f)
+        0.35f + 0.65f * abs(sin(progress * PI * 3).toFloat())
+    } else {
+        1f
+    }
+    val opacity = area.alpha(time) * blink
+    // Fading and ready blocks stay readable; active ones hide more of the notes.
+    val fill = (if (active) 0.62f else 0.16f) * opacity
+    val edge = (if (active) 0.85f else 0.28f) * opacity
+
+    drawPath(path, BlockFillColor.copy(alpha = fill))
+    if (noise != null) {
+        // Tile the red static across the block. The sheet itself contains
+        // scan-line bands, so even a still frame reads as a noise field.
+        drawPath(
+            path = path,
+            brush = ShaderBrush(ImageShader(noise, TileMode.Repeated, TileMode.Repeated)),
+            alpha = (if (active) 0.75f else 0.2f) * opacity,
         )
     }
+    drawPath(path, BlockGlowColor.copy(alpha = edge * 0.18f), style = Stroke(width = 5.dp.toPx()))
+    drawPath(path, BlockEdgeColor.copy(alpha = edge), style = Stroke(width = 1.2.dp.toPx()))
 }
 
 private fun DrawScope.drawPreviewNote(
@@ -721,28 +825,31 @@ private fun DrawScope.drawTextureRect(
 }
 
 /**
- * Outlines the part of the preview that maps to the phone screen and dims the
- * margin around it, so it is obvious where the visible play field ends.
+ * Outlines the game's visible landscape field and dims everything outside it,
+ * so notes scrolling beyond the screen stay visible but clearly read as being
+ * "off screen" — the same view-from-outside framing players see in replays.
  */
-private fun DrawScope.drawScreenFrame() {
-    val inset = 10.dp.toPx()
-    val left = inset
-    val top = inset
-    val right = size.width - inset
-    val bottom = size.height - inset
+private fun DrawScope.drawScreenFrame(field: ChartField) {
+    val left = field.left
+    val top = field.top
+    val right = field.left + field.width
+    val bottom = field.top + field.height
     if (right <= left || bottom <= top) return
 
-    val scrim = Color.Black.copy(alpha = 0.45f)
+    val scrim = Color.Black.copy(alpha = 0.62f)
+    // Above and below the landscape band (the main off-screen areas on a
+    // portrait display), then the thin left/right margins when present.
     drawRect(scrim, Offset.Zero, Size(size.width, top))
     drawRect(scrim, Offset(0f, bottom), Size(size.width, size.height - bottom))
-    drawRect(scrim, Offset(0f, top), Size(left, bottom - top))
-    drawRect(scrim, Offset(right, top), Size(size.width - right, bottom - top))
+    drawRect(scrim, Offset(0f, top), Size(left, field.height))
+    drawRect(scrim, Offset(right, top), Size(size.width - right, field.height))
+
     drawRoundRect(
-        color = Color.White.copy(alpha = 0.42f),
+        color = Color.White.copy(alpha = 0.5f),
         topLeft = Offset(left, top),
-        size = Size(right - left, bottom - top),
-        cornerRadius = CornerRadius(14.dp.toPx()),
-        style = Stroke(width = 1.2.dp.toPx()),
+        size = Size(field.width, field.height),
+        cornerRadius = CornerRadius(10.dp.toPx()),
+        style = Stroke(width = 1.4.dp.toPx()),
     )
 }
 
