@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -338,21 +339,34 @@ private fun ChartPlayer(
     }
 
     Column(modifier.fillMaxSize()) {
-        Box(
+        // The preview surface itself is exactly the selected aspect ratio, so
+        // there is no dead band above or below it: the canvas *is* the visible
+        // play field. If the ratio would need more height than the column has
+        // left, it is fitted to that height and centred instead.
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .clip(RoundedCornerShape(18.dp))
-                .background(ChartBackground)
-                .pointerInput(chart) {
-                    detectVerticalDragGestures { _, dragAmount ->
-                        playing = false
-                        val delta = dragAmount / size.height * SECONDS_PER_SCREEN
-                        time = (time - delta).coerceIn(0f, duration)
-                    }
-                },
+                .weight(1f, fill = false),
+            contentAlignment = Alignment.Center,
         ) {
-            Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures, ratio) }
+            val byWidth = maxWidth / ratio
+            val canvasHeight = if (byWidth <= maxHeight) byWidth else maxHeight
+            val canvasWidth = canvasHeight * ratio
+            Box(
+                modifier = Modifier
+                    .size(canvasWidth, canvasHeight)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(ChartBackground)
+                    .pointerInput(chart) {
+                        detectVerticalDragGestures { _, dragAmount ->
+                            playing = false
+                            val delta = dragAmount / size.height * SECONDS_PER_SCREEN
+                            time = (time - delta).coerceIn(0f, duration)
+                        }
+                    },
+            ) {
+                Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures, ratio) }
+            }
         }
 
         Spacer(Modifier.height(6.dp))
@@ -594,15 +608,22 @@ private fun loadNoteTexture(context: Context, resId: Int, maxSize: Int = 512): I
  * Phira / official chart coordinate constant. An official note's
  * `floorPosition` is the integral of the judge-line speed and equals roughly
  * seconds × speed-unit. The renderer divides it by HEIGHT_RATIO to get world
- * units, where the world screen is 2 units tall: one full screen therefore
- * spans `2 × HEIGHT_RATIO × aspect` floor units
- * (≈2.96 at 16:9, ≈2.22 at 4:3). This is the authoritative note spacing —
- * the old magic `6` squashed every gap to roughly half its correct size.
+ * units, where the screen is 2 units tall — so one full screen spans
+ * `2 × HEIGHT_RATIO` floor units (≈1.663), independent of the screen ratio.
+ *
+ * Calibrated directly against the official "Desultory Signals [HD]" chart
+ * confirmation video (640×360, 16:9): at 40s three drag notes whose floor
+ * spacing is 0.4677 sat exactly 101 px apart, i.e. 216 px/unit = 360/1.663.
+ * Earlier versions that divided by the aspect ratio (or used the magic 6)
+ * were off by ≈1.8× / ≈3.6× — that was the wrong note spacing and speed.
  */
 private const val HEIGHT_RATIO = 0.83175f
 
-/** Seconds of chart scrolled by a full-height drag (≈ the 16:9 screen span at speed 1). */
-private const val SECONDS_PER_SCREEN = 2f * HEIGHT_RATIO * (16f / 9f)
+/** Floor units covered by one full screen height — ratio independent. */
+private const val UNITS_PER_SCREEN = 2f * HEIGHT_RATIO
+
+/** Seconds of chart scrolled by one full-canvas drag at speed 1. */
+private const val SECONDS_PER_SCREEN = UNITS_PER_SCREEN
 
 /** Fade-out time of a note that has already crossed its judge line. */
 private const val NOTE_FADE_SECONDS = 0.16f
@@ -641,8 +662,9 @@ private fun displayField(width: Float, height: Float, ratio: Float): DisplayFiel
  * X uses the official unit (1 X = 0.05625 W, full width ±8.889 X). Y follows
  * the authoritative phira formula: a note sits
  * `(note.floorPosition - line.floorPosition) × note.speed` floor units away
- * from its judge line, and one screen spans `2 × HEIGHT_RATIO × aspect` such
- * units. Anything outside [field] is cropped with [clipRect].
+ * from its judge line, and one screen spans `2 × HEIGHT_RATIO` such units
+ * (ratio independent — verified against the official video). Anything
+ * outside [field] is cropped with [clipRect].
  */
 private fun DrawScope.drawChart(
     chart: ChartPreview,
@@ -657,11 +679,11 @@ private fun DrawScope.drawChart(
     val field = displayField(width, height, ratio)
     if (field.width <= 0f || field.height <= 0f) return
 
-    val aspect = field.width / field.height
     val scaleX = field.width * 0.05625f
-    // floor units visible from the judge line to the top of the field
-    val unitsPerScreen = 2f * HEIGHT_RATIO * aspect
-    val scaleY = field.height / unitsPerScreen
+    // One screen height always spans UNITS_PER_SCREEN floor units, whatever
+    // the display ratio — this is what the official video shows (216 px per
+    // unit on a 360 px tall frame).
+    val scaleY = field.height / UNITS_PER_SCREEN
     val noteWidth = field.width * 0.135f
     val lineStroke = 1.4.dp.toPx()
 
