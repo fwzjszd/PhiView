@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
@@ -310,6 +311,9 @@ private fun ChartPlayer(
     val duration = chart.duration.coerceAtLeast(1f)
     var time by remember(chart) { mutableFloatStateOf(0f) }
     var playing by remember(chart) { mutableStateOf(false) }
+    // Width / height of the visible play field. 0 = adaptive (fill the canvas).
+    var ratio by remember(chart) { mutableFloatStateOf(0f) }
+    var ratioExpanded by remember(chart) { mutableStateOf(false) }
 
     // Playback: advance the preview clock with the frame callback so the
     // scrolling matches real time without any audio playing.
@@ -347,9 +351,16 @@ private fun ChartPlayer(
                     }
                 },
         ) {
-            Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures) }
+            Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures, ratio) }
         }
 
+        Spacer(Modifier.height(6.dp))
+        RatioSelector(
+            ratio = ratio,
+            expanded = ratioExpanded,
+            onToggle = { ratioExpanded = !ratioExpanded },
+            onRatioChange = { ratio = it },
+        )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = { playing = !playing }) {
@@ -395,13 +406,128 @@ private fun ChartPlayer(
         )
         Text(
             text = if (fromCache) {
-                "谱面已按屏幕比例适配 · 上下拖动浏览谱面"
+                "上下拖动浏览谱面 · 点按“屏幕比例”可切换显示区"
             } else {
-                "谱面已按屏幕比例适配 · 上下拖动浏览谱面 · 首次预览需下载约 1 MB 谱面文件"
+                "上下拖动浏览谱面 · 点按“屏幕比例”可切换显示区 · 首次预览需下载约 1 MB 谱面文件"
             },
             fontSize = 10.sp,
             color = secondary.copy(alpha = 0.8f),
         )
+    }
+}
+
+/** A named landscape aspect ratio offered in the "屏幕比例" selector. */
+private data class RatioPreset(val label: String, val value: Float)
+
+/**
+ * Common device aspect ratios between 16:9 and 4:3 plus the game's native
+ * 880:520 field. A ratio of 0 means "adaptive": use the whole canvas with no
+ * crop, which keeps the current full-field behaviour.
+ */
+private val RATIO_PRESETS = listOf(
+    RatioPreset("自适应", 0f),
+    RatioPreset("16:9", 16f / 9f),
+    RatioPreset("18:10", 1.8f),
+    RatioPreset("游戏 88:52", 880f / 520f),
+    RatioPreset("16:10", 16f / 10f),
+    RatioPreset("3:2", 3f / 2f),
+    RatioPreset("4:3", 4f / 3f),
+)
+
+private const val RATIO_MIN = 1.2f
+private const val RATIO_MAX = 2.1f
+
+/** Human label for the currently selected ratio. */
+private fun formatRatio(ratio: Float): String {
+    if (ratio <= 0f) return "自适应"
+    RATIO_PRESETS.firstOrNull { kotlin.math.abs(it.value - ratio) < 0.005f }?.let { return it.label }
+    return String.format(Locale.US, "%.2f", ratio)
+}
+
+/** The "屏幕比例" control: a toggle chip, a row of presets and a free slider. */
+@Composable
+private fun RatioSelector(
+    ratio: Float,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onRatioChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    Column(modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "屏幕比例",
+                fontSize = 12.sp,
+                color = onSurface,
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatRatio(ratio),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = StateAccent,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = if (expanded) "收起 ▲" else "展开 ▼",
+                fontSize = 10.sp,
+                color = secondary,
+            )
+        }
+        if (expanded) {
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                RATIO_PRESETS.forEach { preset ->
+                    val active = kotlin.math.abs(preset.value - ratio) < 0.005f
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (active) StateAccent else MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+                            .clickable { onRatioChange(preset.value) }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = preset.label,
+                            fontSize = 11.sp,
+                            color = if (active) Color.White else onSurface.copy(alpha = 0.75f),
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text = "4:3", fontSize = 10.sp, color = secondary)
+                Slider(
+                    value = if (ratio <= 0f) 16f / 9f else ratio.coerceIn(RATIO_MIN, RATIO_MAX),
+                    onValueChange = onRatioChange,
+                    valueRange = RATIO_MIN..RATIO_MAX,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 4.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = StateAccent,
+                        activeTrackColor = StateAccent,
+                        inactiveTrackColor = onSurface.copy(alpha = 0.16f),
+                    ),
+                )
+                Text(text = "21:9", fontSize = 10.sp, color = secondary)
+            }
+        }
     }
 }
 
@@ -474,6 +600,31 @@ private const val UNITS_PER_SCREEN = 6f
 private const val NOTE_FADE_SECONDS = 0.16f
 
 /**
+ * The on-screen rectangle the chart is drawn into, for a given width/height
+ * [ratio]. Phigros keeps a fixed landscape field and crops whatever falls
+ * outside it; [ratio] = 0 selects "adaptive" (the whole canvas, no crop).
+ * The rectangle is the largest of that ratio that fits inside the canvas and
+ * is centred, so on a portrait phone a landscape band appears in the middle.
+ */
+private data class DisplayField(val left: Float, val top: Float, val width: Float, val height: Float)
+
+private fun displayField(width: Float, height: Float, ratio: Float): DisplayField {
+    if (ratio <= 0f) return DisplayField(0f, 0f, width, height)
+    var fieldWidth = width
+    var fieldHeight = fieldWidth / ratio
+    if (fieldHeight > height) {
+        fieldHeight = height
+        fieldWidth = fieldHeight * ratio
+    }
+    return DisplayField(
+        left = (width - fieldWidth) / 2f,
+        top = (height - fieldHeight) / 2f,
+        width = fieldWidth,
+        height = fieldHeight,
+    )
+}
+
+/**
  * Draws one frame of the chart: every judge line at its position for [time],
  * with the notes of that line.
  *
@@ -481,79 +632,93 @@ private const val NOTE_FADE_SECONDS = 0.16f
  * field, `moveY` is 0–1 from bottom to top, `positionX` is about ±9 across the
  * field and `floorPosition` is a scroll distance measured in judge line units.
  *
- * The game renders at a fixed 880:520 field, but official charts only ever
- * place notes inside that field — the playable region *is* the whole screen
- * (see phigros-chart-render: 1 X = 0.05625 W, full width = ±8.889 X). There is
- * no chart content outside the screen, so every coordinate maps straight onto
- * the full canvas. Sizing note spacing from the field height (instead of the
- * canvas height) squashed the vertical gaps, which is why the notes looked
- * compressed; using the whole canvas keeps the intervals proportional.
+ * All coordinates map onto [field], the visible play area. Crucially, note
+ * spacing is scaled by the field's OWN width/height (`width*0.05625`,
+ * `height/6`) so the intervals keep the same proportion for every ratio —
+ * this is what avoids the "compressed keys" regression. Anything outside
+ * the field is cropped away with [clipRect], never dimmed or framed.
  */
-private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: NoteTextures) {
+private fun DrawScope.drawChart(
+    chart: ChartPreview,
+    time: Float,
+    textures: NoteTextures,
+    ratio: Float,
+) {
     val width = size.width
     val height = size.height
     if (width <= 0f || height <= 0f) return
 
-    val scaleX = width * 0.05625f
-    val scaleY = height / UNITS_PER_SCREEN
-    val noteWidth = width * 0.135f
+    val field = displayField(width, height, ratio)
+    if (field.width <= 0f || field.height <= 0f) return
+
+    val scaleX = field.width * 0.05625f
+    val scaleY = field.height / UNITS_PER_SCREEN
+    val noteWidth = field.width * 0.135f
     val lineStroke = 1.4.dp.toPx()
 
-    for (line in chart.lines) {
-        val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
-        if (lineAlpha <= 0.02f) continue
+    // Only the visible play area is painted; the rest stays plain background.
+    clipRect(
+        left = field.left,
+        top = field.top,
+        right = field.left + field.width,
+        bottom = field.top + field.height,
+    ) {
+        for (line in chart.lines) {
+            val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
+            if (lineAlpha <= 0.02f) continue
 
-        val lineX = width * line.moveX(time)
-        val lineY = height - height * line.moveY(time)
-        val positionY = line.positionY(time)
-        // Charts store rotation in degrees; the canvas y axis points down, so
-        // the sign is flipped like the game does.
-        val degrees = -line.rotation(time)
+            val lineX = field.left + field.width * line.moveX(time)
+            val lineY = field.top + field.height - field.height * line.moveY(time)
+            val positionY = line.positionY(time)
+            // Charts store rotation in degrees; the canvas y axis points down,
+            // so the sign is flipped like the game does.
+            val degrees = -line.rotation(time)
 
-        rotate(degrees = degrees, pivot = Offset(lineX, lineY)) {
-            drawLine(
-                color = Color.White.copy(alpha = 0.45f * lineAlpha),
-                start = Offset(lineX - width, lineY),
-                end = Offset(lineX + width, lineY),
-                strokeWidth = lineStroke,
-            )
-            line.above.forEach { note ->
-                drawPreviewNote(
-                    note = note,
-                    above = true,
-                    lineX = lineX,
-                    lineY = lineY,
-                    positionY = positionY,
-                    time = time,
-                    scaleX = scaleX,
-                    scaleY = scaleY,
-                    noteWidth = noteWidth,
-                    lineAlpha = lineAlpha,
-                    viewportWidth = width,
-                    viewportHeight = height,
-                    textures = textures,
+            rotate(degrees = degrees, pivot = Offset(lineX, lineY)) {
+                drawLine(
+                    color = Color.White.copy(alpha = 0.45f * lineAlpha),
+                    start = Offset(lineX - field.width, lineY),
+                    end = Offset(lineX + field.width, lineY),
+                    strokeWidth = lineStroke,
                 )
-            }
-            line.below.forEach { note ->
-                drawPreviewNote(
-                    note = note,
-                    above = false,
-                    lineX = lineX,
-                    lineY = lineY,
-                    positionY = positionY,
-                    time = time,
-                    scaleX = scaleX,
-                    scaleY = scaleY,
-                    noteWidth = noteWidth,
-                    lineAlpha = lineAlpha,
-                    viewportWidth = width,
-                    viewportHeight = height,
-                    textures = textures,
-                )
+                line.above.forEach { note ->
+                    drawPreviewNote(
+                        note = note,
+                        above = true,
+                        lineX = lineX,
+                        lineY = lineY,
+                        positionY = positionY,
+                        time = time,
+                        scaleX = scaleX,
+                        scaleY = scaleY,
+                        noteWidth = noteWidth,
+                        lineAlpha = lineAlpha,
+                        viewportWidth = field.width,
+                        viewportHeight = field.height,
+                        textures = textures,
+                    )
+                }
+                line.below.forEach { note ->
+                    drawPreviewNote(
+                        note = note,
+                        above = false,
+                        lineX = lineX,
+                        lineY = lineY,
+                        positionY = positionY,
+                        time = time,
+                        scaleX = scaleX,
+                        scaleY = scaleY,
+                        noteWidth = noteWidth,
+                        lineAlpha = lineAlpha,
+                        viewportWidth = field.width,
+                        viewportHeight = field.height,
+                        textures = textures,
+                    )
+                }
             }
         }
+        drawBlockAreas(chart.blockAreas, time, textures.noise, field)
     }
-    drawBlockAreas(chart.blockAreas, time, textures.noise)
 }
 
 /** Lifecycle phase of a noise field at a given time. */
@@ -579,6 +744,7 @@ private fun DrawScope.drawBlockAreas(
     areas: List<PreviewBlockArea>,
     time: Float,
     noise: ImageBitmap?,
+    field: DisplayField,
 ) {
     if (areas.isEmpty()) return
 
@@ -586,7 +752,7 @@ private fun DrawScope.drawBlockAreas(
     var holes: Path? = null
     for (area in areas) {
         if (!area.isSubtract || area.phase(time) == BlockPhase.HIDDEN) continue
-        val path = blockPath(area, time) ?: continue
+        val path = blockPath(area, time, field) ?: continue
         holes = holes?.let { Path.combine(PathOperation.Union, it, path) } ?: path
     }
 
@@ -594,19 +760,19 @@ private fun DrawScope.drawBlockAreas(
         if (area.isSubtract) continue
         val phase = area.phase(time)
         if (phase == BlockPhase.HIDDEN) continue
-        val path = blockPath(area, time) ?: continue
+        val path = blockPath(area, time, field) ?: continue
         val visible = holes?.let { Path.combine(PathOperation.Difference, path, it) } ?: path
         if (visible.isEmpty) continue
         drawBlock(visible, area, phase, time, noise)
     }
 }
 
-/** Polygon (a rotated quad) of one block mapped onto the full canvas at [time]. */
-private fun DrawScope.blockPath(area: PreviewBlockArea, time: Float): Path? {
-    val centerX = area.centerX(time) * size.width
-    val centerY = (1f - area.centerY(time)) * size.height
-    val halfWidth = (area.right - area.left) * size.width * area.scaleX(time) / 2f
-    val halfHeight = (area.top - area.bottom) * size.height * area.scaleY(time) / 2f
+/** Polygon (a rotated quad) of one block mapped into [field] at [time]. */
+private fun blockPath(area: PreviewBlockArea, time: Float, field: DisplayField): Path? {
+    val centerX = field.left + area.centerX(time) * field.width
+    val centerY = field.top + (1f - area.centerY(time)) * field.height
+    val halfWidth = (area.right - area.left) * field.width * area.scaleX(time) / 2f
+    val halfHeight = (area.top - area.bottom) * field.height * area.scaleY(time) / 2f
     if (halfWidth <= 0f || halfHeight <= 0f) return null
 
     // The canvas y axis points down, so a counter-clockwise chart rotation
