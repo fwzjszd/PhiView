@@ -547,12 +547,16 @@ private fun RatioSelector(
 
 private val ChartBackground = Color(0xFF0C1017)
 
-// Palette of the Phigros 4.0.0 noise field, sampled from the official chart
-// videos: a dark maroon sheet over the background, sparse bright pink specks
-// and a hot pink edge.
-private val BlockFillColor = Color(0xFF511318)
-private val BlockEdgeColor = Color(0xFFFF7A8A)
-private val BlockGlowColor = Color(0xFFFF3348)
+// Palette of the Phigros 4.0.0 noise field ("噪域"), tuned against the official
+// AE template (region.aep, shipped by HL_Storia): its solid layers are a
+// near-black maroon #2F0304, an ember orange #98350A and white, run through
+// fractal noise → mosaic → levels → find edges → Deep Glow. The result reads
+// as a dark red static sheet with ember/white-hot grains and a pale boiling
+// rim wrapped in a hot red halo.
+private val BlockBaseColor = Color(0xFF2F0304)
+private val BlockEdgeColor = Color(0xFFFFC6CE)
+private val BlockGlowColor = Color(0xFFFF2B44)
+private val BlockReadyColor = Color(0xFFFF7A88)
 
 /** Seconds a block blinks in its "ready" phase right before it activates. */
 private const val BLOCK_READY_SECONDS = 0.5f
@@ -576,26 +580,52 @@ private class NoteTextures(
 )
 
 /**
- * Speckle frames of the Phigros 4.0 noise field. In game the static is
- * re-rolled every frame — consecutive frames share almost no grains — so a
- * handful of pre-generated frames cycled at ~20 fps reads as the same
- * flickering red static while staying cheap to draw.
+ * Speckle frames of the Phigros 4.0 noise field. The AE template builds the
+ * sheet from fractal noise run through Mosaic (chunky cells), Levels/Hue
+ * Saturation (maroon → ember orange → white-hot, with sparse scan-line bands)
+ * and re-evolves it constantly, so consecutive frames share almost no grains.
+ * A handful of pre-generated frames cycled at ~24 fps reads as the same
+ * boiling red static while staying cheap to draw.
  */
-private const val NOISE_FRAME_COUNT = 4
+private const val NOISE_FRAME_COUNT = 6
 private const val NOISE_FRAME_SIZE = 256
+private const val NOISE_FRAME_FPS = 24f
 
 private fun createNoiseFrame(seed: Int): ImageBitmap {
     val random = java.util.Random(seed.toLong())
     val size = NOISE_FRAME_SIZE
     val pixels = IntArray(size * size)
-    for (index in pixels.indices) {
-        val roll = random.nextFloat()
-        pixels[index] = when {
-            roll < 0.0045f -> 0xFFD0707A.toInt()  // hot speck
-            roll < 0.016f -> 0xA0B05058.toInt()   // mid speck
-            roll < 0.07f -> 0x38A03038.toInt()    // dim grain
-            else -> 0
+    var y = 0
+    while (y < size) {
+        val cellHeight = 2 + random.nextInt(5) // 2..6 px mosaic rows
+        // Occasional brighter scan-line band, like the tiled/displaced noise
+        // layer of the template.
+        val band = random.nextFloat() < 0.14f
+        val whiteCut = if (band) 0.06f else 0.008f
+        val pinkCut = if (band) 0.22f else 0.035f
+        val emberCut = if (band) 0.48f else 0.15f
+        val midCut = if (band) 0.78f else 0.42f
+        var x = 0
+        while (x < size) {
+            val cellWidth = 3 + random.nextInt(9) // 3..11 px mosaic cells
+            val roll = random.nextFloat()
+            val color = when {
+                roll < whiteCut -> 0xFFFFE3E6.toInt() // white-hot grain
+                roll < pinkCut -> 0xFFFF5E6E.toInt() // hot pink speck
+                roll < emberCut -> 0xFFB8401F.toInt() // ember orange (#98350A family)
+                roll < midCut -> 0xFF7E171A.toInt() // mid red
+                roll < 0.75f -> 0xFF4B0A0E.toInt() // dark red
+                else -> 0xFF2F0304.toInt() // template base maroon
+            }
+            val endX = minOf(x + cellWidth, size)
+            val endY = minOf(y + cellHeight, size)
+            for (py in y until endY) {
+                val row = py * size
+                for (px in x until endX) pixels[row + px] = color
+            }
+            x = endX
         }
+        y += cellHeight
     }
     val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
     bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
@@ -780,10 +810,10 @@ private fun DrawScope.drawChart(
                 }
             }
         }
-        // The static field is re-rolled ~20 times a second in game; cycle the
-        // pre-generated speckle frames so the preview flickers the same way.
+        // The static field is re-rolled ~24 times a second in game; cycle the
+        // pre-generated frames so the sheet boils the same way.
         val noiseFrames = textures.noise
-        val noise = noiseFrames[(time * 20f).toInt().mod(noiseFrames.size)]
+        val noise = noiseFrames[(time * NOISE_FRAME_FPS).toInt().mod(noiseFrames.size)]
         drawBlockAreas(chart.blockAreas, time, noise, field)
     }
 }
@@ -834,7 +864,25 @@ private fun DrawScope.drawBlockAreas(
     }
 }
 
-/** Polygon (a rotated quad) of one block mapped into [field] at [time]. */
+/** Cheap deterministic 0..1 hash used for the boiling edge noise. */
+private fun hash01(seed: Int): Float {
+    var h = seed
+    h = h xor (h ushr 16)
+    h *= 0x7feb352d
+    h = h xor (h ushr 15)
+    h *= 0x846ca68b.toInt()
+    h = h xor (h ushr 16)
+    return (h ushr 8) / 16777216f
+}
+
+/**
+ * Polygon of one block mapped into [field] at [time].
+ *
+ * The AE template displaces the white region with fractal noise before
+ * finding its edges, so the silhouette boils instead of being a clean quad.
+ * Each side is split into four segments which are pushed along the edge
+ * normal by a hash that re-rolls ~15 times a second.
+ */
 private fun blockPath(area: PreviewBlockArea, time: Float, field: DisplayField): Path? {
     val centerX = field.left + area.centerX(time) * field.width
     val centerY = field.top + (1f - area.centerY(time)) * field.height
@@ -847,20 +895,52 @@ private fun blockPath(area: PreviewBlockArea, time: Float, field: DisplayField):
     val radians = Math.toRadians(-area.rotation(time).toDouble())
     val cosAngle = cos(radians).toFloat()
     val sinAngle = sin(radians).toFloat()
-    val cornersX = floatArrayOf(-halfWidth, halfWidth, halfWidth, -halfWidth)
-    val cornersY = floatArrayOf(-halfHeight, -halfHeight, halfHeight, halfHeight)
+    val cornersX = FloatArray(4)
+    val cornersY = FloatArray(4)
+    val localX = floatArrayOf(-halfWidth, halfWidth, halfWidth, -halfWidth)
+    val localY = floatArrayOf(-halfHeight, -halfHeight, halfHeight, halfHeight)
+    for (index in 0 until 4) {
+        cornersX[index] = centerX + localX[index] * cosAngle - localY[index] * sinAngle
+        cornersY[index] = centerY + localX[index] * sinAngle + localY[index] * cosAngle
+    }
 
     val path = Path()
-    for (index in 0 until 4) {
-        val x = centerX + cornersX[index] * cosAngle - cornersY[index] * sinAngle
-        val y = centerY + cornersX[index] * sinAngle + cornersY[index] * cosAngle
-        if (index == 0) path.moveTo(x, y) else path.lineTo(x, y)
+    val frame = (time * 15f).toInt()
+    val seedBase = area.hashCode() and 0x3fffffff
+    val amplitude = minOf(halfWidth, halfHeight) * 0.06f
+    val segments = 4
+    var started = false
+    for (side in 0 until 4) {
+        val x0 = cornersX[side]
+        val y0 = cornersY[side]
+        val next = (side + 1) and 3
+        val x1 = cornersX[next]
+        val y1 = cornersY[next]
+        val dx = x1 - x0
+        val dy = y1 - y0
+        val length = kotlin.math.hypot(dx.toDouble(), dy.toDouble()).toFloat()
+        val normalX = if (length > 0f) -dy / length else 0f
+        val normalY = if (length > 0f) dx / length else 0f
+        for (step in 0 until segments) {
+            val fraction = step.toFloat() / segments
+            var px = x0 + dx * fraction
+            var py = y0 + dy * fraction
+            val wobble = (hash01(seedBase + frame * 131 + side * 31 + step * 17) - 0.5f) * 2f * amplitude
+            px += normalX * wobble
+            py += normalY * wobble
+            if (!started) {
+                path.moveTo(px, py)
+                started = true
+            } else {
+                path.lineTo(px, py)
+            }
+        }
     }
     path.close()
     return path
 }
 
-/** One block: animated red static fill, edge glow and blink while ready. */
+/** One block: animated red static sheet, Deep-Glow rim and a faint ready blink. */
 private fun DrawScope.drawBlock(
     path: Path,
     area: PreviewBlockArea,
@@ -877,21 +957,34 @@ private fun DrawScope.drawBlock(
         1f
     }
     val opacity = area.alpha(time) * blink
-    // A dark maroon sheet that hides what is behind it, sparkled with the
-    // animated speckles; the edge is a thin hot outline with a soft glow.
-    val fill = (if (active) 0.80f else 0.18f) * opacity
-    val edge = (if (active) 0.85f else 0.28f) * opacity
+    if (opacity <= 0.01f) return
 
-    drawPath(path, BlockFillColor.copy(alpha = fill))
+    if (!active) {
+        // Ready / fading: the game shows the area as a faint red silhouette
+        // ("有时出现前会用淡红色表示区域") before it turns into solid static.
+        val fill = 0.18f * opacity
+        drawPath(path, BlockBaseColor.copy(alpha = fill))
+        drawPath(path, BlockReadyColor.copy(alpha = 0.14f * opacity))
+        drawPath(path, BlockReadyColor.copy(alpha = 0.45f * opacity), style = Stroke(width = 1.dp.toPx()))
+        drawPath(path, BlockGlowColor.copy(alpha = 0.10f * opacity), style = Stroke(width = 6.dp.toPx()))
+        return
+    }
+
+    // Active: an opaque maroon sheet with mosaic static that hides what is
+    // behind it. Stacked strokes widen the edge into a soft Deep Glow halo and
+    // a pale crisp rim, approximating the template's edge-glow pass.
+    drawPath(path, BlockBaseColor.copy(alpha = 0.88f * opacity))
     if (noise != null) {
         drawPath(
             path = path,
             brush = ShaderBrush(ImageShader(noise, TileMode.Repeated, TileMode.Repeated)),
-            alpha = (if (active) 0.95f else 0.3f) * opacity,
+            alpha = 0.94f * opacity,
         )
     }
-    drawPath(path, BlockGlowColor.copy(alpha = edge * 0.18f), style = Stroke(width = 5.dp.toPx()))
-    drawPath(path, BlockEdgeColor.copy(alpha = edge), style = Stroke(width = 1.2.dp.toPx()))
+    drawPath(path, BlockGlowColor.copy(alpha = 0.10f * opacity), style = Stroke(width = 18.dp.toPx()))
+    drawPath(path, BlockGlowColor.copy(alpha = 0.16f * opacity), style = Stroke(width = 9.dp.toPx()))
+    drawPath(path, BlockGlowColor.copy(alpha = 0.30f * opacity), style = Stroke(width = 4.dp.toPx()))
+    drawPath(path, BlockEdgeColor.copy(alpha = 0.92f * opacity), style = Stroke(width = 1.3.dp.toPx()))
 }
 
 private fun DrawScope.drawPreviewNote(
