@@ -145,7 +145,7 @@ internal fun ChartPreviewTab(song: SongInfo, modifier: Modifier = Modifier) {
             .ifEmpty { listOf("EZ", "HD", "IN") }
     }
     var rank by remember(song) {
-        mutableStateOf(ranks.maxByOrNull { song.difficulties[it] ?: 0f } ?: "IN")
+        mutableStateOf(ranks.maxByOrNull { song.difficulties[it] ?: 0.0 } ?: "IN")
     }
     var reloadKey by remember(song) { mutableIntStateOf(0) }
     var result by remember(song.id, rank, reloadKey) { mutableStateOf<ChartLoadResult?>(null) }
@@ -182,7 +182,7 @@ internal fun ChartPreviewTab(song: SongInfo, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun RankChip(label: String, constant: Float?, selected: Boolean, onClick: () -> Unit) {
+private fun RankChip(label: String, constant: Double?, selected: Boolean, onClick: () -> Unit) {
     val scheme = MiuixTheme.colorScheme
     Row(
         modifier = Modifier
@@ -198,7 +198,7 @@ private fun RankChip(label: String, constant: Float?, selected: Boolean, onClick
             fontWeight = FontWeight.SemiBold,
             color = if (selected) scheme.onPrimary else scheme.onSurface,
         )
-        if (constant != null && constant > 0f) {
+        if (constant != null && constant > 0.0) {
             Spacer(Modifier.width(5.dp))
             Text(
                 text = String.format(Locale.US, "%.1f", constant),
@@ -630,7 +630,11 @@ private fun DrawScope.areaPath(area: PreviewBlockArea, time: Float): Path {
     val rotation = area.rotation(time)
     if (rotation != 0f) {
         val anchor = Offset(area.anchorX(time) * size.width, (1f - area.anchorY(time)) * size.height)
-        val matrix = Matrix().apply { rotateZ(-rotation, anchor) }
+        val matrix = Matrix().apply {
+            translate(-anchor.x, -anchor.y)
+            rotateZ(-rotation)
+            translate(anchor.x, anchor.y)
+        }
         path.transform(matrix)
     }
     return path

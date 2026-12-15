@@ -124,7 +124,7 @@ class ChartPreview(
 
         fun parse(json: String): ChartPreview? = runCatching {
             val root = JSONObject(json)
-            val lineArray = root.optJSONArray("judgeLineList") ?: return null
+            val lineArray = root.optJSONArray("judgeLineList") ?: return@runCatching null
             val lines = ArrayList<PreviewLine>(lineArray.length())
             var noteCount = 0
             var duration = 0f
@@ -150,7 +150,7 @@ class ChartPreview(
                     speeds = speeds,
                 )
             }
-            if (lines.isEmpty()) return null
+            if (lines.isEmpty()) return@runCatching null
             ChartPreview(
                 bpm = bpm,
                 duration = (duration + 1.5f).coerceAtMost(MAX_SECONDS),
@@ -158,7 +158,7 @@ class ChartPreview(
                 lines = lines,
                 blockAreas = parseBlockAreas(root.optJSONArray("blockAreaList")),
             )
-        }
+        }.getOrNull()
 
         private fun parseSpeeds(array: JSONArray?, secondsPerUnit: Float): FloatArray {
             if (array == null || array.length() == 0) return FloatArray(0)
