@@ -547,10 +547,12 @@ private fun RatioSelector(
 
 private val ChartBackground = Color(0xFF0C1017)
 
-// Palette of the Phigros 4.0.0 noise field: a red static sheet with a hot edge.
-private val BlockFillColor = Color(0xFFB42929)
-private val BlockEdgeColor = Color(0xFFFF5A5A)
-private val BlockGlowColor = Color(0xFFFF2F2F)
+// Palette of the Phigros 4.0.0 noise field, sampled from the official chart
+// videos: a dark maroon sheet over the background, sparse bright pink specks
+// and a hot pink edge.
+private val BlockFillColor = Color(0xFF511318)
+private val BlockEdgeColor = Color(0xFFFF7A8A)
+private val BlockGlowColor = Color(0xFFFF3348)
 
 /** Seconds a block blinks in its "ready" phase right before it activates. */
 private const val BLOCK_READY_SECONDS = 0.5f
@@ -564,14 +566,41 @@ private const val TAP_RATIO = 100f / 989f
 private const val DRAG_RATIO = 60f / 989f
 private const val FLICK_RATIO = 200f / 989f
 
-/** Official note sprites plus the noise-field texture, decoded once per screen. */
+/** Official note sprites plus the animated noise-field frames, built once per screen. */
 private class NoteTextures(
     val tap: ImageBitmap?,
     val drag: ImageBitmap?,
     val flick: ImageBitmap?,
     val hold: ImageBitmap?,
-    val noise: ImageBitmap?,
+    val noise: List<ImageBitmap>,
 )
+
+/**
+ * Speckle frames of the Phigros 4.0 noise field. In game the static is
+ * re-rolled every frame — consecutive frames share almost no grains — so a
+ * handful of pre-generated frames cycled at ~20 fps reads as the same
+ * flickering red static while staying cheap to draw.
+ */
+private const val NOISE_FRAME_COUNT = 4
+private const val NOISE_FRAME_SIZE = 256
+
+private fun createNoiseFrame(seed: Int): ImageBitmap {
+    val random = java.util.Random(seed.toLong())
+    val size = NOISE_FRAME_SIZE
+    val pixels = IntArray(size * size)
+    for (index in pixels.indices) {
+        val roll = random.nextFloat()
+        pixels[index] = when {
+            roll < 0.0045f -> 0xFFD0707A.toInt()  // hot speck
+            roll < 0.016f -> 0xA0B05058.toInt()   // mid speck
+            roll < 0.07f -> 0x38A03038.toInt()    // dim grain
+            else -> 0
+        }
+    }
+    val bitmap = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+    bitmap.setPixels(pixels, 0, size, 0, 0, size, size)
+    return bitmap.asImageBitmap()
+}
 
 @Composable
 private fun rememberNoteTextures(): NoteTextures {
@@ -582,7 +611,7 @@ private fun rememberNoteTextures(): NoteTextures {
             drag = loadNoteTexture(context, R.drawable.note_drag),
             flick = loadNoteTexture(context, R.drawable.note_flick),
             hold = loadNoteTexture(context, R.drawable.note_hold, maxSize = 256),
-            noise = loadNoteTexture(context, R.drawable.block_noise, maxSize = 256),
+            noise = List(NOISE_FRAME_COUNT) { createNoiseFrame(7919 * it + 17) },
         )
     }
 }
@@ -660,11 +689,11 @@ private fun displayField(width: Float, height: Float, ratio: Float): DisplayFiel
  * field and `floorPosition` is a scroll distance measured in judge line units.
  *
  * X uses the official unit (1 X = 0.05625 W, full width ±8.889 X). Y follows
- * the authoritative phira formula: a note sits
- * `(note.floorPosition - line.floorPosition) × note.speed` floor units away
- * from its judge line, and one screen spans `2 × HEIGHT_RATIO` such units
- * (ratio independent — verified against the official video). Anything
- * outside [field] is cropped with [clipRect].
+ * the authoritative formula: a note sits `note.floorPosition - line.floorPosition`
+ * floor units away from its judge line (the chart's `speed` field is already
+ * baked into `floorPosition`, so it must not be applied again), and one screen
+ * spans `2 × HEIGHT_RATIO` such units (ratio independent — verified against the
+ * official video). Anything outside [field] is cropped with [clipRect].
  */
 private fun DrawScope.drawChart(
     chart: ChartPreview,
@@ -696,7 +725,10 @@ private fun DrawScope.drawChart(
     ) {
         for (line in chart.lines) {
             val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
-            if (lineAlpha <= 0.02f) continue
+            // A judge line can be fully transparent while its notes keep
+            // falling (very common in official charts: "invisible lines").
+            // Disappear events only fade the line itself — never skip the line
+            // outright, or its notes would vanish too.
 
             val lineX = field.left + field.width * line.moveX(time)
             val lineY = field.top + field.height - field.height * line.moveY(time)
@@ -706,12 +738,14 @@ private fun DrawScope.drawChart(
             val degrees = -line.rotation(time)
 
             rotate(degrees = degrees, pivot = Offset(lineX, lineY)) {
-                drawLine(
-                    color = Color.White.copy(alpha = 0.45f * lineAlpha),
-                    start = Offset(lineX - field.width, lineY),
-                    end = Offset(lineX + field.width, lineY),
-                    strokeWidth = lineStroke,
-                )
+                if (lineAlpha > 0.02f) {
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.45f * lineAlpha),
+                        start = Offset(lineX - field.width, lineY),
+                        end = Offset(lineX + field.width, lineY),
+                        strokeWidth = lineStroke,
+                    )
+                }
                 line.above.forEach { note ->
                     drawPreviewNote(
                         note = note,
@@ -723,7 +757,6 @@ private fun DrawScope.drawChart(
                         scaleX = scaleX,
                         scaleY = scaleY,
                         noteWidth = noteWidth,
-                        lineAlpha = lineAlpha,
                         viewportWidth = field.width,
                         viewportHeight = field.height,
                         textures = textures,
@@ -740,7 +773,6 @@ private fun DrawScope.drawChart(
                         scaleX = scaleX,
                         scaleY = scaleY,
                         noteWidth = noteWidth,
-                        lineAlpha = lineAlpha,
                         viewportWidth = field.width,
                         viewportHeight = field.height,
                         textures = textures,
@@ -748,7 +780,11 @@ private fun DrawScope.drawChart(
                 }
             }
         }
-        drawBlockAreas(chart.blockAreas, time, textures.noise, field)
+        // The static field is re-rolled ~20 times a second in game; cycle the
+        // pre-generated speckle frames so the preview flickers the same way.
+        val noiseFrames = textures.noise
+        val noise = noiseFrames[(time * 20f).toInt().mod(noiseFrames.size)]
+        drawBlockAreas(chart.blockAreas, time, noise, field)
     }
 }
 
@@ -841,18 +877,17 @@ private fun DrawScope.drawBlock(
         1f
     }
     val opacity = area.alpha(time) * blink
-    // Fading and ready blocks stay readable; active ones hide more of the notes.
-    val fill = (if (active) 0.62f else 0.16f) * opacity
+    // A dark maroon sheet that hides what is behind it, sparkled with the
+    // animated speckles; the edge is a thin hot outline with a soft glow.
+    val fill = (if (active) 0.80f else 0.18f) * opacity
     val edge = (if (active) 0.85f else 0.28f) * opacity
 
     drawPath(path, BlockFillColor.copy(alpha = fill))
     if (noise != null) {
-        // Tile the red static across the block. The sheet itself contains
-        // scan-line bands, so even a still frame reads as a noise field.
         drawPath(
             path = path,
             brush = ShaderBrush(ImageShader(noise, TileMode.Repeated, TileMode.Repeated)),
-            alpha = (if (active) 0.75f else 0.2f) * opacity,
+            alpha = (if (active) 0.95f else 0.3f) * opacity,
         )
     }
     drawPath(path, BlockGlowColor.copy(alpha = edge * 0.18f), style = Stroke(width = 5.dp.toPx()))
@@ -869,7 +904,6 @@ private fun DrawScope.drawPreviewNote(
     scaleX: Float,
     scaleY: Float,
     noteWidth: Float,
-    lineAlpha: Float,
     viewportWidth: Float,
     viewportHeight: Float,
     textures: NoteTextures,
@@ -884,13 +918,20 @@ private fun DrawScope.drawPreviewNote(
         }
         time <= note.time -> 1f
         else -> (1f - (time - note.time) / NOTE_FADE_SECONDS).coerceAtLeast(0f)
-    } * lineAlpha
+    }
     if (alpha <= 0.02f) return
 
-    var distance = (note.floorPosition - positionY) * note.speed
+    // `floorPosition` already contains the judge line's speed integral; the
+    // note's own `speed` field in official charts is just that speed factor
+    // copied in again. Multiplying by it double-counts (it even breaks notes
+    // that carry a placeholder value like 200), so the distance is the plain
+    // floor difference — verified frame by frame against the official videos.
+    var distance = note.floorPosition - positionY
+    var tailDistance = if (isHold) distance + note.holdUnits else distance
     if (isHold && distance < 0f) {
-        // The head already crossed the line; the remaining body keeps shrinking.
-        distance = (note.time - time) * note.speed
+        // The head has crossed the line; the body stays anchored at the line
+        // and shrinks until the tail catches up.
+        distance = 0f
     }
 
     // Notes above and below a judge line share the horizontal offset; they only
@@ -898,13 +939,18 @@ private fun DrawScope.drawPreviewNote(
     val direction = if (above) -1f else 1f
     val centerX = lineX + scaleX * note.x
     val centerY = lineY + direction * scaleY * distance
-    val holdLength = if (isHold) scaleY * note.hold * note.speed else 0f
-    val tailY = centerY + direction * holdLength
+    val holdLength = if (isHold) scaleY * note.holdUnits else 0f
+    val tailY = lineY + direction * scaleY * tailDistance
 
     // The line plane is rotated, so only notes farther than the screen diagonal
     // can be culled safely.
     val reach = kotlin.math.hypot(viewportWidth, viewportHeight) + holdLength
-    if (kotlin.math.abs(distance) * scaleY > reach) return
+    val far = if (isHold) {
+        maxOf(kotlin.math.abs(distance), kotlin.math.abs(tailDistance))
+    } else {
+        kotlin.math.abs(distance)
+    }
+    if (far * scaleY > reach) return
 
     when (note.type) {
         NoteType.TAP -> drawNoteSprite(textures.tap, centerX, centerY, noteWidth, noteWidth * TAP_RATIO, alpha)

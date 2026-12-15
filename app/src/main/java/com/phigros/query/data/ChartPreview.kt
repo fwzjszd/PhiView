@@ -42,6 +42,11 @@ class PreviewNote(
     val x: Float,
     val floorPosition: Float,
     val speed: Float,
+    /**
+     * Floor units between a hold's head and tail (the judge line speed
+     * integrated over the hold); 0 for every other note type.
+     */
+    val holdUnits: Float = 0f,
 )
 
 /**
@@ -239,8 +244,8 @@ object ChartPreviewParser {
             val move = parseEvents(obj.optJSONArray("judgeLineMoveEvents"), beat, version, isMove = true)
             val rotate = parseEvents(obj.optJSONArray("judgeLineRotateEvents"), beat, version, isMove = false)
             val disappear = parseEvents(obj.optJSONArray("judgeLineDisappearEvents"), beat, version, isMove = false)
-            val above = parseNotes(obj.optJSONArray("notesAbove"), beat)
-            val below = parseNotes(obj.optJSONArray("notesBelow"), beat)
+            val above = parseNotes(obj.optJSONArray("notesAbove"), beat, speed)
+            val below = parseNotes(obj.optJSONArray("notesBelow"), beat, speed)
             noteCount += above.size + below.size
 
             val end = maxOf(
@@ -401,20 +406,31 @@ object ChartPreviewParser {
         return LineTrack(if (written * LineTrack.STRIDE == data.size) data else data.copyOf(written * LineTrack.STRIDE))
     }
 
-    private fun parseNotes(array: JSONArray?, beat: Float): List<PreviewNote> {
+    private fun parseNotes(array: JSONArray?, beat: Float, speed: SpeedTrack): List<PreviewNote> {
         if (array == null || array.length() == 0) return emptyList()
         val notes = ArrayList<PreviewNote>(array.length())
         for (index in 0 until array.length()) {
             val note = array.optJSONObject(index) ?: continue
             val type = note.optInt("type", 0)
             if (type < NoteType.TAP || type > NoteType.FLICK) continue
+            val time = note.float("time", 0f) * beat
+            val hold = (note.float("holdTime", 0f) * beat).coerceAtLeast(0f)
+            // The tail's floor position comes from the line speed integrated
+            // over the hold — the raw `holdTime` is only valid while the line
+            // speed stays at 1.
+            val holdUnits = if (hold > 0f) {
+                (speed.positionY(time + hold) - speed.positionY(time)).coerceAtLeast(0f)
+            } else {
+                0f
+            }
             notes += PreviewNote(
                 type = type,
-                time = note.float("time", 0f) * beat,
-                hold = (note.float("holdTime", 0f) * beat).coerceAtLeast(0f),
+                time = time,
+                hold = hold,
                 x = note.float("positionX", 0f),
                 floorPosition = note.float("floorPosition", 0f),
                 speed = note.float("speed", 1f).let { if (it <= 0f) 1f else it },
+                holdUnits = holdUnits,
             )
         }
         return notes
