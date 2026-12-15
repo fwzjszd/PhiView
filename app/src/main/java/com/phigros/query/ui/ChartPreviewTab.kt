@@ -40,9 +40,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
@@ -397,9 +395,9 @@ private fun ChartPlayer(
         )
         Text(
             text = if (fromCache) {
-                "框内为屏幕可视区域 · 上下拖动浏览谱面"
+                "谱面已按屏幕比例适配 · 上下拖动浏览谱面"
             } else {
-                "框内为屏幕可视区域 · 上下拖动浏览谱面 · 首次预览需下载约 1 MB 谱面文件"
+                "谱面已按屏幕比例适配 · 上下拖动浏览谱面 · 首次预览需下载约 1 MB 谱面文件"
             },
             fontSize = 10.sp,
             color = secondary.copy(alpha = 0.8f),
@@ -476,57 +474,37 @@ private const val UNITS_PER_SCREEN = 6f
 private const val NOTE_FADE_SECONDS = 0.16f
 
 /**
- * The on-screen rectangle that maps to the game's visible play field.
- *
- * Phigros renders at a fixed 880:520 landscape ratio (between 16:9 and 4:3)
- * and crops whatever falls outside it. On a portrait screen the field is a
- * landscape band centred vertically; notes outside it are still drawn but the
- * framing pass dims them, reproducing the "view from outside the screen".
- */
-private data class ChartField(val left: Float, val top: Float, val width: Float, val height: Float)
-
-private const val FIELD_ASPECT = 880f / 520f
-
-private fun chartField(width: Float, height: Float): ChartField {
-    // Fit the largest 880:520 rectangle inside the canvas.
-    var fieldWidth = width
-    var fieldHeight = width / FIELD_ASPECT
-    if (fieldHeight > height) {
-        fieldHeight = height
-        fieldWidth = height * FIELD_ASPECT
-    }
-    return ChartField(
-        left = (width - fieldWidth) / 2f,
-        top = (height - fieldHeight) / 2f,
-        width = fieldWidth,
-        height = fieldHeight,
-    )
-}
-
-/**
  * Draws one frame of the chart: every judge line at its position for [time],
  * with the notes of that line.
  *
- * Coordinates follow the official format: `moveX` is 0–1 across the field,
- * `moveY` is 0–1 from bottom to top, `positionX` is about ±9 across the field
- * and `floorPosition` is a scroll distance measured in judge line units.
- * All of them are mapped onto [field], the game's visible landscape rectangle.
+ * Coordinates follow the official format: `moveX` is 0–1 across the play
+ * field, `moveY` is 0–1 from bottom to top, `positionX` is about ±9 across the
+ * field and `floorPosition` is a scroll distance measured in judge line units.
+ *
+ * The game renders at a fixed 880:520 field, but official charts only ever
+ * place notes inside that field — the playable region *is* the whole screen
+ * (see phigros-chart-render: 1 X = 0.05625 W, full width = ±8.889 X). There is
+ * no chart content outside the screen, so every coordinate maps straight onto
+ * the full canvas. Sizing note spacing from the field height (instead of the
+ * canvas height) squashed the vertical gaps, which is why the notes looked
+ * compressed; using the whole canvas keeps the intervals proportional.
  */
 private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: NoteTextures) {
-    val field = chartField(size.width, size.height)
-    if (field.width <= 0f || field.height <= 0f) return
+    val width = size.width
+    val height = size.height
+    if (width <= 0f || height <= 0f) return
 
-    val scaleX = field.width * 0.05625f
-    val scaleY = field.height / UNITS_PER_SCREEN
-    val noteWidth = field.width * 0.135f
+    val scaleX = width * 0.05625f
+    val scaleY = height / UNITS_PER_SCREEN
+    val noteWidth = width * 0.135f
     val lineStroke = 1.4.dp.toPx()
 
     for (line in chart.lines) {
         val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
         if (lineAlpha <= 0.02f) continue
 
-        val lineX = field.left + field.width * line.moveX(time)
-        val lineY = field.top + field.height - field.height * line.moveY(time)
+        val lineX = width * line.moveX(time)
+        val lineY = height - height * line.moveY(time)
         val positionY = line.positionY(time)
         // Charts store rotation in degrees; the canvas y axis points down, so
         // the sign is flipped like the game does.
@@ -535,8 +513,8 @@ private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: Note
         rotate(degrees = degrees, pivot = Offset(lineX, lineY)) {
             drawLine(
                 color = Color.White.copy(alpha = 0.45f * lineAlpha),
-                start = Offset(lineX - field.width, lineY),
-                end = Offset(lineX + field.width, lineY),
+                start = Offset(lineX - width, lineY),
+                end = Offset(lineX + width, lineY),
                 strokeWidth = lineStroke,
             )
             line.above.forEach { note ->
@@ -551,8 +529,8 @@ private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: Note
                     scaleY = scaleY,
                     noteWidth = noteWidth,
                     lineAlpha = lineAlpha,
-                    viewportWidth = size.width,
-                    viewportHeight = size.height,
+                    viewportWidth = width,
+                    viewportHeight = height,
                     textures = textures,
                 )
             }
@@ -568,15 +546,14 @@ private fun DrawScope.drawChart(chart: ChartPreview, time: Float, textures: Note
                     scaleY = scaleY,
                     noteWidth = noteWidth,
                     lineAlpha = lineAlpha,
-                    viewportWidth = size.width,
-                    viewportHeight = size.height,
+                    viewportWidth = width,
+                    viewportHeight = height,
                     textures = textures,
                 )
             }
         }
     }
-    drawBlockAreas(chart.blockAreas, time, textures.noise, field)
-    drawScreenFrame(field)
+    drawBlockAreas(chart.blockAreas, time, textures.noise)
 }
 
 /** Lifecycle phase of a noise field at a given time. */
@@ -602,7 +579,6 @@ private fun DrawScope.drawBlockAreas(
     areas: List<PreviewBlockArea>,
     time: Float,
     noise: ImageBitmap?,
-    field: ChartField,
 ) {
     if (areas.isEmpty()) return
 
@@ -610,7 +586,7 @@ private fun DrawScope.drawBlockAreas(
     var holes: Path? = null
     for (area in areas) {
         if (!area.isSubtract || area.phase(time) == BlockPhase.HIDDEN) continue
-        val path = blockPath(area, time, field) ?: continue
+        val path = blockPath(area, time) ?: continue
         holes = holes?.let { Path.combine(PathOperation.Union, it, path) } ?: path
     }
 
@@ -618,19 +594,19 @@ private fun DrawScope.drawBlockAreas(
         if (area.isSubtract) continue
         val phase = area.phase(time)
         if (phase == BlockPhase.HIDDEN) continue
-        val path = blockPath(area, time, field) ?: continue
+        val path = blockPath(area, time) ?: continue
         val visible = holes?.let { Path.combine(PathOperation.Difference, path, it) } ?: path
         if (visible.isEmpty) continue
         drawBlock(visible, area, phase, time, noise)
     }
 }
 
-/** Polygon (a rotated quad) of one block mapped into [field] at [time]. */
-private fun DrawScope.blockPath(area: PreviewBlockArea, time: Float, field: ChartField): Path? {
-    val centerX = field.left + area.centerX(time) * field.width
-    val centerY = field.top + (1f - area.centerY(time)) * field.height
-    val halfWidth = (area.right - area.left) * field.width * area.scaleX(time) / 2f
-    val halfHeight = (area.top - area.bottom) * field.height * area.scaleY(time) / 2f
+/** Polygon (a rotated quad) of one block mapped onto the full canvas at [time]. */
+private fun DrawScope.blockPath(area: PreviewBlockArea, time: Float): Path? {
+    val centerX = area.centerX(time) * size.width
+    val centerY = (1f - area.centerY(time)) * size.height
+    val halfWidth = (area.right - area.left) * size.width * area.scaleX(time) / 2f
+    val halfHeight = (area.top - area.bottom) * size.height * area.scaleY(time) / 2f
     if (halfWidth <= 0f || halfHeight <= 0f) return null
 
     // The canvas y axis points down, so a counter-clockwise chart rotation
@@ -821,35 +797,6 @@ private fun DrawScope.drawTextureRect(
         ),
         alpha = alpha,
         filterQuality = FilterQuality.Medium,
-    )
-}
-
-/**
- * Outlines the game's visible landscape field and dims everything outside it,
- * so notes scrolling beyond the screen stay visible but clearly read as being
- * "off screen" — the same view-from-outside framing players see in replays.
- */
-private fun DrawScope.drawScreenFrame(field: ChartField) {
-    val left = field.left
-    val top = field.top
-    val right = field.left + field.width
-    val bottom = field.top + field.height
-    if (right <= left || bottom <= top) return
-
-    val scrim = Color.Black.copy(alpha = 0.62f)
-    // Above and below the landscape band (the main off-screen areas on a
-    // portrait display), then the thin left/right margins when present.
-    drawRect(scrim, Offset.Zero, Size(size.width, top))
-    drawRect(scrim, Offset(0f, bottom), Size(size.width, size.height - bottom))
-    drawRect(scrim, Offset(0f, top), Size(left, field.height))
-    drawRect(scrim, Offset(right, top), Size(size.width - right, field.height))
-
-    drawRoundRect(
-        color = Color.White.copy(alpha = 0.5f),
-        topLeft = Offset(left, top),
-        size = Size(field.width, field.height),
-        cornerRadius = CornerRadius(10.dp.toPx()),
-        style = Stroke(width = 1.4.dp.toPx()),
     )
 }
 
