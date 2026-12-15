@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class AppPage {
-    SETTINGS, GLASS_LAB, BACKGROUND, ABOUT, RULES, SEARCH, RANDOM_DRAW, PUSH_SIMULATOR
+    SETTINGS, GLASS_LAB, BACKGROUND, STORAGE, ABOUT, RULES, SEARCH, RANDOM_DRAW, PUSH_SIMULATOR
 }
 
 @Composable
@@ -290,7 +290,14 @@ fun AppRoot(viewModel: AppViewModel) {
                             onBack = { closePage() },
                             onOpenGlassLab = { pushPage(AppPage.GLASS_LAB) },
                             onOpenBackground = { pushPage(AppPage.BACKGROUND) },
+                            onOpenStorage = { pushPage(AppPage.STORAGE) },
                             onOpenAbout = { pushPage(AppPage.ABOUT) },
+                        )
+                        AppPage.STORAGE -> StorageScreen(
+                            onBack = { closePage() },
+                            liquidGlass = liquidGlass,
+                            hasBackground = backgroundSelection.isNotBlank(),
+                            backdrop = backdrop,
                         )
                         AppPage.GLASS_LAB -> GlassLabScreen(
                             onBack = { closePage() },

@@ -173,7 +173,23 @@ object CoverRepository {
     private fun cacheFile(context: Context, key: String): File {
         val digest = MessageDigest.getInstance("MD5").digest(key.toByteArray())
         val name = digest.joinToString("") { "%02x".format(it) }
-        return File(File(context.cacheDir, "covers"), "$name.png")
+        return File(cacheDirectory(context), "$name.png")
+    }
+
+    private fun cacheDirectory(context: Context): File = File(context.cacheDir, "covers")
+
+    /** Bytes the downloaded illustrations currently occupy on disk. */
+    fun cachedBytes(context: Context): Long = cacheDirectory(context).walkTopDown()
+        .filter { it.isFile }
+        .sumOf { it.length() }
+
+    fun cachedCount(context: Context): Int = cacheDirectory(context).listFiles()?.size ?: 0
+
+    /** Drops the in-memory bitmaps and the downloaded files. */
+    fun clearCache(context: Context) {
+        memory.evictAll()
+        missing.clear()
+        cacheDirectory(context).deleteRecursively()
     }
 
     private sealed interface Fetch {

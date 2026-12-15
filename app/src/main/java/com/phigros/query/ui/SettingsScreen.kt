@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.FormatColorText
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.TextFormat
@@ -82,6 +83,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenGlassLab: () -> Unit,
     onOpenBackground: () -> Unit,
+    onOpenStorage: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -471,6 +473,19 @@ fun SettingsScreen(
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+                )
+            }
+
+            item {
+                SettingRow(
+                    icon = Icons.Rounded.Storage,
+                    title = "缓存管理",
+                    summary = "谱面、曲绘与更新包的缓存占用",
+                    valueText = null,
+                    onClick = onOpenStorage,
+                    glass = glass,
+                    backdrop = backdrop,
+                    hasBackground = hasBackground,
                 )
             }
 
