@@ -311,8 +311,9 @@ private fun ChartPlayer(
     val duration = chart.duration.coerceAtLeast(1f)
     var time by remember(chart) { mutableFloatStateOf(0f) }
     var playing by remember(chart) { mutableStateOf(false) }
-    // Width / height of the visible play field. 0 = adaptive (fill the canvas).
-    var ratio by remember(chart) { mutableFloatStateOf(0f) }
+    // Width / height of the visible play field. Phigros renders 16:9..4:3;
+    // default to 16:9 (the aspect of a typical phone landscape / the reference video).
+    var ratio by remember(chart) { mutableFloatStateOf(16f / 9f) }
     var ratioExpanded by remember(chart) { mutableStateOf(false) }
 
     // Playback: advance the preview clock with the frame callback so the
@@ -420,26 +421,25 @@ private fun ChartPlayer(
 private data class RatioPreset(val label: String, val value: Float)
 
 /**
- * Common device aspect ratios between 16:9 and 4:3 plus the game's native
- * 880:520 field. A ratio of 0 means "adaptive": use the whole canvas with no
- * crop, which keeps the current full-field behaviour.
+ * Common landscape aspect ratios within the range Phigros actually renders:
+ * from 16:9 (widest) to 4:3 (tallest). No "adaptive" / ultra-wide option —
+ * anything outside this band would show geometry the game never displays.
+ * 16:9 is the default and matches the phone screenshot/video frame.
  */
 private val RATIO_PRESETS = listOf(
-    RatioPreset("自适应", 0f),
     RatioPreset("16:9", 16f / 9f),
-    RatioPreset("18:10", 1.8f),
     RatioPreset("游戏 88:52", 880f / 520f),
     RatioPreset("16:10", 16f / 10f),
     RatioPreset("3:2", 3f / 2f),
     RatioPreset("4:3", 4f / 3f),
 )
 
-private const val RATIO_MIN = 1.2f
-private const val RATIO_MAX = 2.1f
+/** Phigros only ever renders between 16:9 and 4:3. */
+private const val RATIO_MIN = 4f / 3f
+private const val RATIO_MAX = 16f / 9f
 
 /** Human label for the currently selected ratio. */
 private fun formatRatio(ratio: Float): String {
-    if (ratio <= 0f) return "自适应"
     RATIO_PRESETS.firstOrNull { kotlin.math.abs(it.value - ratio) < 0.005f }?.let { return it.label }
     return String.format(Locale.US, "%.2f", ratio)
 }
@@ -513,7 +513,7 @@ private fun RatioSelector(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(text = "4:3", fontSize = 10.sp, color = secondary)
                 Slider(
-                    value = if (ratio <= 0f) 16f / 9f else ratio.coerceIn(RATIO_MIN, RATIO_MAX),
+                    value = ratio.coerceIn(RATIO_MIN, RATIO_MAX),
                     onValueChange = onRatioChange,
                     valueRange = RATIO_MIN..RATIO_MAX,
                     modifier = Modifier
@@ -525,7 +525,7 @@ private fun RatioSelector(
                         inactiveTrackColor = onSurface.copy(alpha = 0.16f),
                     ),
                 )
-                Text(text = "21:9", fontSize = 10.sp, color = secondary)
+                Text(text = "16:9", fontSize = 10.sp, color = secondary)
             }
         }
     }
@@ -590,26 +590,32 @@ private fun loadNoteTexture(context: Context, resId: Int, maxSize: Int = 512): I
     )?.asImageBitmap()
 }.getOrNull()
 
-/** Seconds of chart scrolled by one full-height drag. */
-private const val SECONDS_PER_SCREEN = 2.5f
+/**
+ * Phira / official chart coordinate constant. An official note's
+ * `floorPosition` is the integral of the judge-line speed and equals roughly
+ * seconds × speed-unit. The renderer divides it by HEIGHT_RATIO to get world
+ * units, where the world screen is 2 units tall: one full screen therefore
+ * spans `2 × HEIGHT_RATIO × aspect` floor units
+ * (≈2.96 at 16:9, ≈2.22 at 4:3). This is the authoritative note spacing —
+ * the old magic `6` squashed every gap to roughly half its correct size.
+ */
+private const val HEIGHT_RATIO = 0.83175f
 
-/** Scroll units visible from the judge line to the top of the preview. */
-private const val UNITS_PER_SCREEN = 6f
+/** Seconds of chart scrolled by a full-height drag (≈ the 16:9 screen span at speed 1). */
+private const val SECONDS_PER_SCREEN = 2f * HEIGHT_RATIO * (16f / 9f)
 
 /** Fade-out time of a note that has already crossed its judge line. */
 private const val NOTE_FADE_SECONDS = 0.16f
 
 /**
  * The on-screen rectangle the chart is drawn into, for a given width/height
- * [ratio]. Phigros keeps a fixed landscape field and crops whatever falls
- * outside it; [ratio] = 0 selects "adaptive" (the whole canvas, no crop).
- * The rectangle is the largest of that ratio that fits inside the canvas and
- * is centred, so on a portrait phone a landscape band appears in the middle.
+ * [ratio] (always within 4:3..16:9). The rectangle is the largest of that
+ * ratio that fits inside the canvas and is centred, so on a portrait phone a
+ * landscape band appears in the middle; only its interior is painted.
  */
 private data class DisplayField(val left: Float, val top: Float, val width: Float, val height: Float)
 
 private fun displayField(width: Float, height: Float, ratio: Float): DisplayField {
-    if (ratio <= 0f) return DisplayField(0f, 0f, width, height)
     var fieldWidth = width
     var fieldHeight = fieldWidth / ratio
     if (fieldHeight > height) {
@@ -632,11 +638,11 @@ private fun displayField(width: Float, height: Float, ratio: Float): DisplayFiel
  * field, `moveY` is 0–1 from bottom to top, `positionX` is about ±9 across the
  * field and `floorPosition` is a scroll distance measured in judge line units.
  *
- * All coordinates map onto [field], the visible play area. Crucially, note
- * spacing is scaled by the field's OWN width/height (`width*0.05625`,
- * `height/6`) so the intervals keep the same proportion for every ratio —
- * this is what avoids the "compressed keys" regression. Anything outside
- * the field is cropped away with [clipRect], never dimmed or framed.
+ * X uses the official unit (1 X = 0.05625 W, full width ±8.889 X). Y follows
+ * the authoritative phira formula: a note sits
+ * `(note.floorPosition - line.floorPosition) × note.speed` floor units away
+ * from its judge line, and one screen spans `2 × HEIGHT_RATIO × aspect` such
+ * units. Anything outside [field] is cropped with [clipRect].
  */
 private fun DrawScope.drawChart(
     chart: ChartPreview,
@@ -651,8 +657,11 @@ private fun DrawScope.drawChart(
     val field = displayField(width, height, ratio)
     if (field.width <= 0f || field.height <= 0f) return
 
+    val aspect = field.width / field.height
     val scaleX = field.width * 0.05625f
-    val scaleY = field.height / UNITS_PER_SCREEN
+    // floor units visible from the judge line to the top of the field
+    val unitsPerScreen = 2f * HEIGHT_RATIO * aspect
+    val scaleY = field.height / unitsPerScreen
     val noteWidth = field.width * 0.135f
     val lineStroke = 1.4.dp.toPx()
 
