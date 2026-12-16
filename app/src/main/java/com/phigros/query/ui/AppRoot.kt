@@ -49,7 +49,7 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private enum class AppPage {
-    SETTINGS, GLASS_LAB, BACKGROUND, STORAGE, ABOUT, RULES, SEARCH, RANDOM_DRAW, PUSH_SIMULATOR, CHART_TOOL
+    SETTINGS, GLASS_LAB, BACKGROUND, STORAGE, ABOUT, RULES, SEARCH, RANDOM_DRAW, PUSH_SIMULATOR, CHART_TOOL, TERM_DICTIONARY
 }
 
 @Composable
@@ -227,6 +227,7 @@ fun AppRoot(viewModel: AppViewModel) {
                                 onOpenRandomDraw = { openRootPage(AppPage.RANDOM_DRAW) },
                                 onOpenPushSimulator = { openRootPage(AppPage.PUSH_SIMULATOR) },
                                 onOpenChartTool = { openRootPage(AppPage.CHART_TOOL) },
+                                onOpenTermDictionary = { openRootPage(AppPage.TERM_DICTIONARY) },
                             )
                         }
                     }
@@ -361,6 +362,12 @@ fun AppRoot(viewModel: AppViewModel) {
                             onBack = { closePage() },
                         )
                         AppPage.CHART_TOOL -> ChartToolScreen(
+                            liquidGlass = liquidGlass,
+                            hasBackground = hasBackground,
+                            backdrop = backdrop,
+                            onBack = { closePage() },
+                        )
+                        AppPage.TERM_DICTIONARY -> TermDictionaryScreen(
                             liquidGlass = liquidGlass,
                             hasBackground = hasBackground,
                             backdrop = backdrop,

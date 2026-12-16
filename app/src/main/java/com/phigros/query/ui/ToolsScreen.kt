@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TrendingUp
@@ -103,6 +104,7 @@ fun ToolsScreen(
     onOpenRandomDraw: () -> Unit,
     onOpenPushSimulator: () -> Unit,
     onOpenChartTool: () -> Unit,
+    onOpenTermDictionary: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val transparentTopBar = liquidGlass || hasBackground
@@ -161,6 +163,18 @@ fun ToolsScreen(
                     subtitle = "按难度与定数范围随机抽取一张谱面",
                     accent = StatePurple,
                     onClick = onOpenRandomDraw,
+                    liquidGlass = liquidGlass,
+                    hasBackground = hasBackground,
+                    backdrop = backdrop,
+                )
+            }
+            item {
+                ToolEntryRow(
+                    icon = Icons.Rounded.MenuBook,
+                    title = "术语词典",
+                    subtitle = "按两期教学视频的说法展示常见键型，并附可播放的示例谱面",
+                    accent = StateWarning,
+                    onClick = onOpenTermDictionary,
                     liquidGlass = liquidGlass,
                     hasBackground = hasBackground,
                     backdrop = backdrop,
