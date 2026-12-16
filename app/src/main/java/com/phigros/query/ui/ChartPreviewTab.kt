@@ -580,7 +580,7 @@ private fun NearestHighlightButton(
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "最近判定符高亮",
+            text = "最近 note 高亮",
             fontSize = 12.sp,
             fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
             color = if (enabled) Color.White else onSurface.copy(alpha = 0.55f),
@@ -931,8 +931,11 @@ private const val UNITS_PER_SCREEN = 2f * HEIGHT_RATIO
 /** Seconds of chart scrolled by one full-canvas drag at speed 1. */
 private const val SECONDS_PER_SCREEN = UNITS_PER_SCREEN
 
-/** Fade-out time of a note that has already crossed its judge line. */
+/** Fade-out time of a hold body after its tail reaches the judge line. */
 private const val NOTE_FADE_SECONDS = 0.16f
+
+/** Short fade at the judge line for a hit Tap / Drag / Flick (they stop there). */
+private const val NOTE_HIT_FADE_SECONDS = 0.05f
 
 /**
  * The on-screen rectangle the chart is drawn into, for a given width/height
@@ -1498,7 +1501,7 @@ private fun DrawScope.drawPreviewNote(
             else -> 1f
         }
         time <= note.time -> 1f
-        else -> (1f - (time - note.time) / NOTE_FADE_SECONDS).coerceAtLeast(0f)
+        else -> (1f - (time - note.time) / NOTE_HIT_FADE_SECONDS).coerceAtLeast(0f)
     }
     if (alpha <= 0.02f) return
 
@@ -1509,9 +1512,11 @@ private fun DrawScope.drawPreviewNote(
     // floor difference — verified frame by frame against the official videos.
     var distance = note.floorPosition - positionY
     var tailDistance = if (isHold) distance + note.holdUnits else distance
-    if (isHold && distance < 0f) {
-        // The head has crossed the line; the body stays anchored at the line
-        // and shrinks until the tail catches up.
+    if (distance < 0f) {
+        // A hit note stops exactly on the judge line instead of sinking past
+        // it while fading (which read as a double-press note hovering and
+        // slowly falling below the line). For holds the head stays anchored
+        // and the body shrinks until the tail catches up.
         distance = 0f
     }
 

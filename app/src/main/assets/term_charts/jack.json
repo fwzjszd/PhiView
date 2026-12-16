@@ -1,14 +1,14 @@
 {
  "formatVersion": 3,
- "numOfNotes": 10,
+ "numOfNotes": 97,
  "judgeLineList": [
   {
-   "bpm": 120.0,
+   "bpm": 150.0,
    "speedEvents": [
     {
      "startTime": 0.0,
      "endTime": 999999.0,
-     "value": 1.5
+     "value": 1.8
     }
    ],
    "judgeLineMoveEvents": [
@@ -40,83 +40,779 @@
    "notesAbove": [
     {
      "type": 1,
-     "time": 32.0,
+     "time": 40.0,
      "holdTime": 0.0,
-     "positionX": 4.0,
-     "floorPosition": 0.75,
-     "speed": 1.5
+     "positionX": -4,
+     "floorPosition": 0.9,
+     "speed": 1.8
     },
     {
      "type": 1,
      "time": 48.0,
      "holdTime": 0.0,
-     "positionX": 4.0,
-     "floorPosition": 1.125,
-     "speed": 1.5
-    },
-    {
-     "type": 1,
-     "time": 96.0,
-     "holdTime": 0.0,
-     "positionX": -4.0,
-     "floorPosition": 2.25,
-     "speed": 1.5
+     "positionX": -4,
+     "floorPosition": 1.08,
+     "speed": 1.8
     },
     {
      "type": 1,
      "time": 112.0,
      "holdTime": 0.0,
-     "positionX": -4.0,
-     "floorPosition": 2.625,
-     "speed": 1.5
+     "positionX": -4,
+     "floorPosition": 2.52,
+     "speed": 1.8
     },
     {
      "type": 1,
-     "time": 160.0,
+     "time": 120.0,
      "holdTime": 0.0,
-     "positionX": -4.0,
-     "floorPosition": 3.75,
-     "speed": 1.5
+     "positionX": -4,
+     "floorPosition": 2.7,
+     "speed": 1.8
     },
     {
      "type": 1,
-     "time": 160.0,
+     "time": 184.0,
      "holdTime": 0.0,
-     "positionX": 4.0,
-     "floorPosition": 3.75,
-     "speed": 1.5
-    },
-    {
-     "type": 1,
-     "time": 176.0,
-     "holdTime": 0.0,
-     "positionX": -4.0,
-     "floorPosition": 4.125,
-     "speed": 1.5
-    },
-    {
-     "type": 1,
-     "time": 176.0,
-     "holdTime": 0.0,
-     "positionX": 4.0,
-     "floorPosition": 4.125,
-     "speed": 1.5
+     "positionX": -4,
+     "floorPosition": 4.14,
+     "speed": 1.8
     },
     {
      "type": 1,
      "time": 192.0,
      "holdTime": 0.0,
-     "positionX": -4.0,
-     "floorPosition": 4.5,
-     "speed": 1.5
+     "positionX": -4,
+     "floorPosition": 4.32,
+     "speed": 1.8
     },
     {
      "type": 1,
-     "time": 192.0,
+     "time": 256.0,
      "holdTime": 0.0,
-     "positionX": 4.0,
-     "floorPosition": 4.5,
-     "speed": 1.5
+     "positionX": -4,
+     "floorPosition": 5.76,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 264.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 5.94,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 376.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 8.46,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 384.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 8.64,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 392.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 8.82,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 448.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 10.08,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 456.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 10.26,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 464.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 10.44,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 520.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 11.7,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 528.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 11.88,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 536.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 12.06,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 616.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 13.86,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 622.4,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 14.004,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 628.8,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 14.148,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 635.2,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 14.292,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 696.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 15.66,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 702.4,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 15.804,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 708.8,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 15.948,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 715.2,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 16.092,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 840.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 18.9,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 840.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 18.9,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 848.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 19.08,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 848.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 19.08,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 872.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 19.62,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 872.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 19.62,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 880.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 19.8,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 880.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 19.8,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 904.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 20.34,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 904.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 20.34,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 912.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 20.52,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 912.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 20.52,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 936.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 21.06,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 936.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 21.06,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 944.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 21.24,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 944.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 21.24,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 968.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 21.78,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 968.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 21.78,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 976.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 21.96,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 976.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 21.96,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1000.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 22.5,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1000.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 22.5,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1008.0,
+     "holdTime": 0.0,
+     "positionX": -3,
+     "floorPosition": 22.68,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1008.0,
+     "holdTime": 0.0,
+     "positionX": 3,
+     "floorPosition": 22.68,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1064.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 23.94,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1064.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 23.94,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1064.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 23.94,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1072.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 24.12,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1072.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 24.12,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1072.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 24.12,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1100.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 24.75,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1100.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 24.75,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1100.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 24.75,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1108.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 24.93,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1108.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 24.93,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1108.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 24.93,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1136.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 25.56,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1136.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 25.56,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1136.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 25.56,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1144.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 25.74,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1144.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 25.74,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1144.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 25.74,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1172.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 26.37,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1172.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 26.37,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1172.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 26.37,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1180.0,
+     "holdTime": 0.0,
+     "positionX": -4,
+     "floorPosition": 26.55,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1180.0,
+     "holdTime": 0.0,
+     "positionX": 0,
+     "floorPosition": 26.55,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1180.0,
+     "holdTime": 0.0,
+     "positionX": 4,
+     "floorPosition": 26.55,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1240.0,
+     "holdTime": 0.0,
+     "positionX": -5,
+     "floorPosition": 27.9,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1240.0,
+     "holdTime": 0.0,
+     "positionX": -2,
+     "floorPosition": 27.9,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1240.0,
+     "holdTime": 0.0,
+     "positionX": 2,
+     "floorPosition": 27.9,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1240.0,
+     "holdTime": 0.0,
+     "positionX": 5,
+     "floorPosition": 27.9,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1248.0,
+     "holdTime": 0.0,
+     "positionX": -5,
+     "floorPosition": 28.08,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1248.0,
+     "holdTime": 0.0,
+     "positionX": -2,
+     "floorPosition": 28.08,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1248.0,
+     "holdTime": 0.0,
+     "positionX": 2,
+     "floorPosition": 28.08,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1248.0,
+     "holdTime": 0.0,
+     "positionX": 5,
+     "floorPosition": 28.08,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1280.0,
+     "holdTime": 0.0,
+     "positionX": -5,
+     "floorPosition": 28.8,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1280.0,
+     "holdTime": 0.0,
+     "positionX": -2,
+     "floorPosition": 28.8,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1280.0,
+     "holdTime": 0.0,
+     "positionX": 2,
+     "floorPosition": 28.8,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1280.0,
+     "holdTime": 0.0,
+     "positionX": 5,
+     "floorPosition": 28.8,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1288.0,
+     "holdTime": 0.0,
+     "positionX": -5,
+     "floorPosition": 28.98,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1288.0,
+     "holdTime": 0.0,
+     "positionX": -2,
+     "floorPosition": 28.98,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1288.0,
+     "holdTime": 0.0,
+     "positionX": 2,
+     "floorPosition": 28.98,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1288.0,
+     "holdTime": 0.0,
+     "positionX": 5,
+     "floorPosition": 28.98,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1320.0,
+     "holdTime": 0.0,
+     "positionX": -5,
+     "floorPosition": 29.7,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1320.0,
+     "holdTime": 0.0,
+     "positionX": -2,
+     "floorPosition": 29.7,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1320.0,
+     "holdTime": 0.0,
+     "positionX": 2,
+     "floorPosition": 29.7,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1320.0,
+     "holdTime": 0.0,
+     "positionX": 5,
+     "floorPosition": 29.7,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1328.0,
+     "holdTime": 0.0,
+     "positionX": -5,
+     "floorPosition": 29.88,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1328.0,
+     "holdTime": 0.0,
+     "positionX": -2,
+     "floorPosition": 29.88,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1328.0,
+     "holdTime": 0.0,
+     "positionX": 2,
+     "floorPosition": 29.88,
+     "speed": 1.8
+    },
+    {
+     "type": 1,
+     "time": 1328.0,
+     "holdTime": 0.0,
+     "positionX": 5,
+     "floorPosition": 29.88,
+     "speed": 1.8
     }
    ],
    "notesBelow": []

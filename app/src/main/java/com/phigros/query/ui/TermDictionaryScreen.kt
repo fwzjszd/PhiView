@@ -152,14 +152,15 @@ private val TermEntries = listOf(
     ),
     TermEntry(
         id = "sandian",
-        title = "三点",
+        title = "散点",
         alias = "散打",
         source = "视频② 01:30",
         definition = listOf(
-            "这类键型的落点分散，没有明显走势。",
+            "视频②：散点，也被一部分玩家称为散打；这类键型的落点分散，没有明显的走势。",
+            "视频②：绝大部分散点都是拆成交互或者用多指来处理。",
         ),
         detail = listOf(
-            "视频②：可能混杂各种配置，比如交互、短纵、楼梯等等；三点还经常混着Jack一起出现；跨度比较大的三点，常常用多指来处理。",
+            "视频②：可能混杂各种配置；此外，散点经常和 Drag 混在一起出现；跨度比较大的散点，常常用多指来处理。",
         ),
         asset = "term_charts/sandian.json",
         accent = StateCyan,
@@ -179,17 +180,19 @@ private val TermEntries = listOf(
         accent = StateAccent,
     ),
     TermEntry(
-        id = "maojian",
-        title = "毛键",
-        alias = "锁手 / 毛键叠 / 毛键切",
+        id = "anchor",
+        title = "锚键",
+        alias = "锚交互 / 锚键叠 / 锚键切",
         source = "视频② 01:59",
         definition = listOf(
-            "指的是谱面中出现锁手且连续的连锁手，且需要同时兼顾其他Note配置。",
+            "视频②：锚键，指的是在谱面中出现匀速且连续的连点锁手。",
+            "视频②：无轨游戏中通常表现为纵连锁手。",
+            "视频②：如果能当成交互打，那就又称为锚交互。",
         ),
         detail = listOf(
-            "视频②：五键游戏中通常表现为纵连锁手；还可以结合叠键与切键，形成毛键叠或者毛键切。",
+            "视频②：定轨游戏中则会结合叠和切的配置，形成锚键叠或者锚键切。",
         ),
-        asset = "term_charts/maojian.json",
+        asset = "term_charts/anchor.json",
         accent = StatePurple,
     ),
     TermEntry(
@@ -282,7 +285,7 @@ private val TermEntries = listOf(
         source = "视频② 04:08",
         definition = listOf(
             "可以是配置名称综合，或者是根据不同配置的总数来称呼，还可以根据形状来称呼。",
-            "比如双单、单双、双单双、三角、一二一和三加一、一三叠、双押切、子弹叠和毛键叠等等。",
+            "比如双单、单双、双单双、三角、一二一和三加一、一三叠、双押切、子弹叠和锚键叠等等。",
         ),
         detail = listOf(
             "视频②：这些零散称呼不用死记，本质上是基本配置的延伸。",
