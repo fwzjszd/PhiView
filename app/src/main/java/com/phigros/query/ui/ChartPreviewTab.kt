@@ -333,6 +333,9 @@ internal fun ChartPlayer(
     // Simulated hits: official click animation + hit sound when notes reach
     // their judge line. Off by default.
     var simulateClicks by remember(chart) { mutableStateOf(false) }
+    // Blue glow on the note(s) whose hit moment is nearest to the current
+    // preview time. Off by default.
+    var highlightNearest by remember(chart) { mutableStateOf(false) }
 
     // Triggers the hit sounds for notes whose hit time falls in (fromTime, toTime].
     // Long jumps (seeks) are ignored so scrubbing never bursts the sound pool.
@@ -411,7 +414,16 @@ internal fun ChartPlayer(
                     },
             ) {
                 Canvas(Modifier.fillMaxSize()) {
-                    drawChart(chart, time, textures, ratio, mirrored, simulateClicks, hitPoints)
+                    drawChart(
+                        chart = chart,
+                        time = time,
+                        textures = textures,
+                        ratio = ratio,
+                        mirrored = mirrored,
+                        simulateClicks = simulateClicks,
+                        hitPoints = hitPoints,
+                        highlightNearest = highlightNearest,
+                    )
                 }
             }
         }
@@ -432,6 +444,11 @@ internal fun ChartPlayer(
         SimulateClickButton(
             enabled = simulateClicks,
             onToggle = { simulateClicks = !simulateClicks },
+        )
+        Spacer(Modifier.height(6.dp))
+        NearestHighlightButton(
+            enabled = highlightNearest,
+            onToggle = { highlightNearest = !highlightNearest },
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -538,6 +555,32 @@ private fun SimulateClickButton(
     ) {
         Text(
             text = "模拟点击",
+            fontSize = 12.sp,
+            fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (enabled) Color.White else onSurface.copy(alpha = 0.55f),
+        )
+    }
+}
+
+/** Full-width toggle bar for the blue highlight on the nearest notes. */
+@Composable
+private fun NearestHighlightButton(
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (enabled) StateAccent else MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "最近判定符高亮",
             fontSize = 12.sp,
             fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
             color = if (enabled) Color.White else onSurface.copy(alpha = 0.55f),
@@ -675,6 +718,9 @@ private val BlockReadyColor = Color(0xFFFF7A88)
 /** Gold used for judge lines that are currently active (visible) on screen. */
 private val JudgeLineGold = Color(0xFFFFD04A)
 
+/** Bright blue glow used to mark the note(s) closest to their judge line. */
+private val NearestHighlightBlue = Color(0xFF4DA3FF)
+
 /** Seconds a block blinks in its "ready" phase right before it activates. */
 private const val BLOCK_READY_SECONDS = 0.5f
 
@@ -693,9 +739,37 @@ private class NoteTextures(
     val drag: ImageBitmap?,
     val flick: ImageBitmap?,
     val hold: ImageBitmap?,
+    val tapHl: ImageBitmap?,
+    val dragHl: ImageBitmap?,
+    val flickHl: ImageBitmap?,
+    val holdHl: ImageBitmap?,
     val noise: List<ImageBitmap>,
     val hitFx: List<ImageBitmap>,
 )
+
+/**
+ * Geometry of the official multi-press ("双押") highlight sprites. Each HL
+ * texture is the base note texture plus a 50 px glow margin on every side
+ * (tap: 989×100 → 1089×200, drag: 989×60 → 1089×160, flick: 989×200 →
+ * 1089×300; hold: 989×2000 → 1062×2048), so it is drawn around the normal
+ * note rect with these factors to keep the note itself in place.
+ */
+private const val HL_WIDTH_SCALE = 1089f / 989f
+private const val HL_TAP_HEIGHT_SCALE = 200f / 100f
+private const val HL_DRAG_HEIGHT_SCALE = 160f / 60f
+private const val HL_FLICK_HEIGHT_SCALE = 300f / 200f
+private const val HL_HOLD_WIDTH_SCALE = 1062f / 989f
+private const val HL_HOLD_HEIGHT_SCALE = 2048f / 2000f
+private const val HL_HOLD_TOP_PAD = 49f / 2000f
+
+/** Highlight state of one note in the current frame. */
+private enum class NoteHighlight { NONE, BLUE, YELLOW }
+
+/** Tolerance for treating two hit times as simultaneous (seconds). */
+private const val MULTI_HIT_TOLERANCE = 0.002f
+
+/** Tolerance for picking every note tied as nearest to the judge line (seconds). */
+private const val NEAREST_HIT_TOLERANCE = 0.001f
 
 /**
  * Official hit-effect animation ("NewHitFx"): 30 frames played at 60 fps,
@@ -797,6 +871,10 @@ private fun rememberNoteTextures(): NoteTextures {
             drag = loadNoteTexture(context, R.drawable.note_drag),
             flick = loadNoteTexture(context, R.drawable.note_flick),
             hold = loadNoteTexture(context, R.drawable.note_hold, maxSize = 256),
+            tapHl = loadNoteTexture(context, R.drawable.note_click_hl, maxSize = 1024),
+            dragHl = loadNoteTexture(context, R.drawable.note_drag_hl, maxSize = 1024),
+            flickHl = loadNoteTexture(context, R.drawable.note_flick_hl, maxSize = 1024),
+            holdHl = loadNoteTexture(context, R.drawable.note_hold_hl, maxSize = 256),
             noise = List(NOISE_FRAME_COUNT) { createNoiseFrame(7919 * it + 17) },
             hitFx = loadHitFxFrames(context),
         )
@@ -902,6 +980,7 @@ private fun DrawScope.drawChart(
     mirrored: Boolean = false,
     simulateClicks: Boolean = false,
     hitPoints: List<HitPoint> = emptyList(),
+    highlightNearest: Boolean = false,
 ) {
     val width = size.width
     val height = size.height
@@ -943,6 +1022,10 @@ private fun DrawScope.drawChart(
         val noise = noiseFrames[(time * NOISE_FRAME_FPS).toInt().mod(noiseFrames.size)]
         drawBlockAreas(chart.blockAreas, time, noise, field)
 
+        // Time distance from the playhead to the closest note, evaluated once
+        // per frame; every note tied for that distance gets the blue glow.
+        val nearestDelta = if (highlightNearest) nearestHitDelta(hitPoints, time) else Float.MAX_VALUE
+
         for (line in chart.lines) {
             val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
             // A judge line can be fully transparent while its notes keep
@@ -982,6 +1065,7 @@ private fun DrawScope.drawChart(
                         viewportWidth = field.width,
                         viewportHeight = field.height,
                         textures = textures,
+                        highlight = noteHighlight(note, time, hitPoints, highlightNearest, nearestDelta),
                     )
                 }
                 line.below.forEach { note ->
@@ -998,6 +1082,7 @@ private fun DrawScope.drawChart(
                         viewportWidth = field.width,
                         viewportHeight = field.height,
                         textures = textures,
+                        highlight = noteHighlight(note, time, hitPoints, highlightNearest, nearestDelta),
                     )
                 }
             }
@@ -1013,6 +1098,8 @@ private fun DrawScope.drawChart(
 private class HitPoint(
     val time: Float,
     val type: Int,
+    /** End of visibility for this note: hold tail (or head) plus fade time. */
+    val visibleUntil: Float,
     /** `moveX` of the judge line at [time] (0..1 across the field). */
     val lineX: Float,
     /** `moveY` of the judge line at [time] (0..1 from bottom). */
@@ -1021,6 +1108,8 @@ private class HitPoint(
     val rotationDeg: Float,
     /** Official `positionX` of the note, offset along the rotated line. */
     val noteX: Float,
+    /** True when at least one other note hits at the same moment. */
+    var multi: Boolean = false,
 )
 
 /** Seconds of preview time a single hit sound trigger may cover. */
@@ -1035,6 +1124,17 @@ private fun buildHitPoints(chart: ChartPreview): List<HitPoint> {
     }
     chart.lines.forEach(::addLine)
     points.sortBy { it.time }
+    // Mark simultaneous hits: two or more notes landing on a judge line in the
+    // same instant are an official multi-press ("双押") and get the yellow glow.
+    var start = 0
+    while (start < points.size) {
+        var end = start + 1
+        while (end < points.size && points[end].time - points[start].time <= MULTI_HIT_TOLERANCE) end++
+        if (end - start >= 2) {
+            for (index in start until end) points[index].multi = true
+        }
+        start = end
+    }
     return points
 }
 
@@ -1043,11 +1143,64 @@ private fun hitPointOf(line: PreviewLine, note: PreviewNote): HitPoint {
     return HitPoint(
         time = t,
         type = note.type,
+        visibleUntil = t + note.hold.coerceAtLeast(0f) + NOTE_FADE_SECONDS,
         lineX = line.moveX(t),
         lineY = line.moveY(t),
         rotationDeg = -line.rotation(t),
         noteX = note.x,
     )
+}
+
+/** True when a multi-press hits at [time] (or within the simultaneity window). */
+private fun hasMultiHit(points: List<HitPoint>, time: Float): Boolean {
+    if (points.isEmpty()) return false
+    var low = 0
+    var high = points.size
+    val from = time - MULTI_HIT_TOLERANCE
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (points[mid].time < from) low = mid + 1 else high = mid
+    }
+    val until = time + MULTI_HIT_TOLERANCE
+    var index = low
+    while (index < points.size && points[index].time <= until) {
+        if (points[index].multi) return true
+        index++
+    }
+    return false
+}
+
+/**
+ * Smallest time distance between [time] and any note that is still visible.
+ * Holds count by their head arrival time; a note that already faded out is
+ * ignored so the glow moves on to the next incoming note.
+ */
+private fun nearestHitDelta(points: List<HitPoint>, time: Float): Float {
+    var best = Float.MAX_VALUE
+    for (point in points) {
+        if (time > point.visibleUntil) continue
+        val delta = abs(point.time - time)
+        if (delta < best) best = delta
+    }
+    return best
+}
+
+private fun noteHighlight(
+    note: PreviewNote,
+    time: Float,
+    points: List<HitPoint>,
+    highlightNearest: Boolean,
+    nearestDelta: Float,
+): NoteHighlight {
+    // Multi-press highlight is always on and takes precedence over the blue
+    // nearest-note glow: a double press is a stronger reading cue.
+    if (hasMultiHit(points, note.time)) return NoteHighlight.YELLOW
+    if (highlightNearest && nearestDelta < Float.MAX_VALUE &&
+        abs(abs(note.time - time) - nearestDelta) <= NEAREST_HIT_TOLERANCE
+    ) {
+        return NoteHighlight.BLUE
+    }
+    return NoteHighlight.NONE
 }
 
 /** First index whose time is >= [time]. */
@@ -1332,6 +1485,7 @@ private fun DrawScope.drawPreviewNote(
     viewportWidth: Float,
     viewportHeight: Float,
     textures: NoteTextures,
+    highlight: NoteHighlight = NoteHighlight.NONE,
 ) {
     val isHold = note.type == NoteType.HOLD && note.hold > 0f
     val tailTime = note.time + note.hold
@@ -1378,27 +1532,124 @@ private fun DrawScope.drawPreviewNote(
     if (far * scaleY > reach) return
 
     when (note.type) {
-        NoteType.TAP -> drawNoteSprite(textures.tap, centerX, centerY, noteWidth, noteWidth * TAP_RATIO, alpha)
-        NoteType.DRAG -> drawNoteSprite(
-            textures.drag,
-            centerX,
-            centerY,
-            noteWidth * 0.92f,
-            noteWidth * 0.92f * DRAG_RATIO,
-            alpha,
+        NoteType.TAP -> drawNoteSpriteWithHighlight(
+            normal = textures.tap,
+            hl = textures.tapHl,
+            centerX = centerX,
+            centerY = centerY,
+            width = noteWidth,
+            height = noteWidth * TAP_RATIO,
+            highlight = highlight,
+            alpha = alpha,
+            hlHeightScale = HL_TAP_HEIGHT_SCALE,
         )
-        NoteType.FLICK -> drawNoteSprite(textures.flick, centerX, centerY, noteWidth, noteWidth * FLICK_RATIO, alpha)
-        NoteType.HOLD -> {
-            drawHoldSprite(
-                image = textures.hold,
+        NoteType.DRAG -> {
+            val width = noteWidth * 0.92f
+            drawNoteSpriteWithHighlight(
+                normal = textures.drag,
+                hl = textures.dragHl,
                 centerX = centerX,
-                headY = centerY,
-                tailY = tailY,
-                width = noteWidth * 0.86f,
+                centerY = centerY,
+                width = width,
+                height = width * DRAG_RATIO,
+                highlight = highlight,
                 alpha = alpha,
-                above = above,
+                hlHeightScale = HL_DRAG_HEIGHT_SCALE,
             )
         }
+        NoteType.FLICK -> drawNoteSpriteWithHighlight(
+            normal = textures.flick,
+            hl = textures.flickHl,
+            centerX = centerX,
+            centerY = centerY,
+            width = noteWidth,
+            height = noteWidth * FLICK_RATIO,
+            highlight = highlight,
+            alpha = alpha,
+            hlHeightScale = HL_FLICK_HEIGHT_SCALE,
+        )
+        NoteType.HOLD -> {
+            val holdWidth = noteWidth * 0.86f
+            when (highlight) {
+                NoteHighlight.YELLOW -> drawHoldSprite(
+                    image = textures.holdHl,
+                    centerX = centerX,
+                    headY = centerY,
+                    tailY = tailY,
+                    width = holdWidth,
+                    alpha = alpha,
+                    above = above,
+                    highlight = true,
+                )
+                NoteHighlight.BLUE -> {
+                    drawHoldSprite(
+                        image = textures.holdHl,
+                        centerX = centerX,
+                        headY = centerY,
+                        tailY = tailY,
+                        width = holdWidth,
+                        alpha = alpha * 0.96f,
+                        above = above,
+                        highlight = true,
+                        colorFilter = ColorFilter.tint(NearestHighlightBlue, BlendMode.SrcIn),
+                    )
+                    drawHoldSprite(
+                        image = textures.hold,
+                        centerX = centerX,
+                        headY = centerY,
+                        tailY = tailY,
+                        width = holdWidth,
+                        alpha = alpha,
+                        above = above,
+                    )
+                }
+                NoteHighlight.NONE -> drawHoldSprite(
+                    image = textures.hold,
+                    centerX = centerX,
+                    headY = centerY,
+                    tailY = tailY,
+                    width = holdWidth,
+                    alpha = alpha,
+                    above = above,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Draws a Tap / Drag / Flick with its highlight state: the official multi-press
+ * sprite (yellow glow) replaces the normal one, while the nearest-note marker
+ * lays a blue-tinted copy of that glow underneath so the note keeps its colour.
+ */
+private fun DrawScope.drawNoteSpriteWithHighlight(
+    normal: ImageBitmap?,
+    hl: ImageBitmap?,
+    centerX: Float,
+    centerY: Float,
+    width: Float,
+    height: Float,
+    highlight: NoteHighlight,
+    alpha: Float,
+    hlHeightScale: Float,
+) {
+    val hlWidth = width * HL_WIDTH_SCALE
+    val hlHeight = height * hlHeightScale
+    when (highlight) {
+        NoteHighlight.YELLOW -> drawNoteSprite(hl, centerX, centerY, hlWidth, hlHeight, alpha)
+        NoteHighlight.BLUE -> {
+            drawNoteSprite(
+                image = hl,
+                centerX = centerX,
+                centerY = centerY,
+                width = hlWidth,
+                height = hlHeight,
+                alpha = alpha * 0.96f,
+                colorFilter = ColorFilter.tint(NearestHighlightBlue, BlendMode.SrcIn),
+            )
+            drawNoteSprite(normal, centerX, centerY, width, height, alpha)
+        }
+        NoteHighlight.NONE -> drawNoteSprite(normal, centerX, centerY, width, height, alpha)
     }
 }
 
@@ -1415,16 +1666,22 @@ private fun DrawScope.drawHoldSprite(
     width: Float,
     alpha: Float,
     above: Boolean,
+    highlight: Boolean = false,
+    colorFilter: ColorFilter? = null,
 ) {
     val length = kotlin.math.abs(tailY - headY)
     if (image == null || width <= 0f || length < 1f) return
-    val top = minOf(headY, tailY)
+    val baseTop = minOf(headY, tailY)
+    val drawWidth = if (highlight) width * HL_HOLD_WIDTH_SCALE else width
+    val drawLength = if (highlight) length * HL_HOLD_HEIGHT_SCALE else length
+    val top = if (highlight) baseTop - length * HL_HOLD_TOP_PAD else baseTop
+    val pivotY = baseTop + length / 2f
     if (above) {
-        drawTextureRect(image, centerX, top, width, length, alpha)
+        drawTextureRect(image, centerX, top, drawWidth, drawLength, alpha, colorFilter)
     } else {
         // Below notes mirror the body so the solid end still meets the head.
-        withTransform({ scale(1f, -1f, pivot = Offset(centerX, top + length / 2f)) }) {
-            drawTextureRect(image, centerX, top, width, length, alpha)
+        withTransform({ scale(1f, -1f, pivot = Offset(centerX, pivotY)) }) {
+            drawTextureRect(image, centerX, top, drawWidth, drawLength, alpha, colorFilter)
         }
     }
 }
@@ -1437,9 +1694,10 @@ private fun DrawScope.drawNoteSprite(
     width: Float,
     height: Float,
     alpha: Float,
+    colorFilter: ColorFilter? = null,
 ) {
     if (image == null || width <= 0f || height <= 0f) return
-    drawTextureRect(image, centerX, centerY - height / 2f, width, height, alpha)
+    drawTextureRect(image, centerX, centerY - height / 2f, width, height, alpha, colorFilter)
 }
 
 private fun DrawScope.drawTextureRect(
@@ -1449,6 +1707,7 @@ private fun DrawScope.drawTextureRect(
     width: Float,
     height: Float,
     alpha: Float,
+    colorFilter: ColorFilter? = null,
 ) {
     if (width <= 0f || height <= 0f) return
     drawImage(
@@ -1464,6 +1723,7 @@ private fun DrawScope.drawTextureRect(
             height.roundToInt().coerceAtLeast(1),
         ),
         alpha = alpha,
+        colorFilter = colorFilter,
         filterQuality = FilterQuality.Medium,
     )
 }
