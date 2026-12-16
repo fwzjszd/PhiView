@@ -126,7 +126,7 @@ private val TermEntries = listOf(
             "也就是协调；一般指左右或上下需要点击不同类型的音符或键型。",
         ),
         detail = listOf(
-            "示例谱面让左手的 Note 从下方升起、右手的 Note 从上方落下，左右手下落方向相反，需要同时兼顾、协调处理。",
+            "示例谱面设一上一下两条判定线：从下方出现的 Note 向上落到上面的判定线，从上方出现的 Note 向下落到下面的判定线，需要同时兼顾、协调处理。",
         ),
         asset = "term_charts/naolie.json",
         accent = StatePurple,
