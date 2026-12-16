@@ -127,17 +127,27 @@ class ChartRepository private constructor(private val context: Context) {
     private fun download(url: String): Download = runCatching {
         val connection = URL(url).openConnection() as HttpURLConnection
         connection.connectTimeout = 8_000
-        connection.readTimeout = 20_000
+        connection.readTimeout = 35_000
         connection.instanceFollowRedirects = true
         connection.setRequestProperty("User-Agent", "PhiView/1.1")
         try {
             when (connection.responseCode) {
                 in 200..299 -> {
-                    // A chart file is roughly 0.2–1.5 MB; a much larger body is
-                    // not a chart (usually a proxy error page).
+                    // Most charts are under 2 MB, but AT charts can reach
+                    // 20 MB+ (ハテ AT is ~16.7 MB). Reject only bodies far
+                    // beyond any real chart (usually a proxy error page).
                     if (connection.contentLengthLong > MAX_BYTES) return@runCatching Download.Error
-                    val bytes = connection.inputStream.use { it.readBytes() }
-                    if (bytes.size > MAX_BYTES) return@runCatching Download.Error
+                    val bytes = connection.inputStream.use { stream ->
+                        val buffer = java.io.ByteArrayOutputStream()
+                        val chunk = ByteArray(64 * 1024)
+                        while (true) {
+                            val read = stream.read(chunk)
+                            if (read < 0) break
+                            if (buffer.size() + read > MAX_BYTES) return@runCatching Download.Error
+                            buffer.write(chunk, 0, read)
+                        }
+                        buffer.toByteArray()
+                    }
                     val text = String(bytes, Charsets.UTF_8)
                     if (text.startsWith("404")) Download.NotFound else Download.Success(text)
                 }
@@ -151,7 +161,7 @@ class ChartRepository private constructor(private val context: Context) {
 
     companion object {
         private const val MEMORY_ENTRIES = 3
-        private const val MAX_BYTES = 12 * 1024 * 1024
+        private const val MAX_BYTES = 48 * 1024 * 1024
 
         private const val RAW =
             "https://raw.githubusercontent.com/7aGiven/Phigros_Resource/refs/heads/chart/{id}.0/{rank}.json"
@@ -159,8 +169,9 @@ class ChartRepository private constructor(private val context: Context) {
         /** jsDelivr first (usually reachable in and out of China), then GitHub proxies. */
         private val MIRRORS = listOf(
             "https://gcore.jsdelivr.net/gh/7aGiven/Phigros_Resource@chart/{id}.0/{rank}.json",
-            "https://ghfast.top/$RAW",
             "https://gh-proxy.com/$RAW",
+            "https://ghfast.top/$RAW",
+            "https://ghproxy.net/$RAW",
             RAW,
         )
 

@@ -182,13 +182,22 @@ class SongDatabase(private val context: Context) {
             if (cells.size < 2) return@forEach
             val id = cells[0].trim()
             if (id.isEmpty()) return@forEach
+            val existing = songs[id]
             val diffs = buildMap {
                 RANKS.forEachIndexed { index, rank ->
-                    cells.getOrNull(index + 1)?.trim()?.toDoubleOrNull()?.let { put(rank, it) }
+                    val value = cells.getOrNull(index + 1)?.trim()?.toDoubleOrNull()
+                    if (value != null) {
+                        put(rank, value)
+                    } else {
+                        // The remote table occasionally lags behind the bundled
+                        // one (it currently omits 26 AT entries); never drop a
+                        // difficulty we already know about just because the
+                        // remote cell is empty.
+                        existing?.difficulties?.get(rank)?.let { put(rank, it) }
+                    }
                 }
             }
             if (diffs.isEmpty()) return@forEach
-            val existing = songs[id]
             songs[id] = existing?.copy(difficulties = diffs) ?: SongInfo(
                 id = id,
                 name = id.substringBefore('.').ifEmpty { id },
