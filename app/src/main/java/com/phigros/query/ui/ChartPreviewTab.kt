@@ -316,6 +316,8 @@ private fun ChartPlayer(
     // default to 16:9 (the aspect of a typical phone landscape / the reference video).
     var ratio by remember(chart) { mutableFloatStateOf(16f / 9f) }
     var ratioExpanded by remember(chart) { mutableStateOf(false) }
+    // Horizontal mirror of the whole chart (left ↔ right).
+    var mirrored by remember(chart) { mutableStateOf(false) }
 
     // Playback: advance the preview clock with the frame callback so the
     // scrolling matches real time without any audio playing.
@@ -365,7 +367,7 @@ private fun ChartPlayer(
                         }
                     },
             ) {
-                Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures, ratio) }
+                Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures, ratio, mirrored) }
             }
         }
 
@@ -375,6 +377,11 @@ private fun ChartPlayer(
             expanded = ratioExpanded,
             onToggle = { ratioExpanded = !ratioExpanded },
             onRatioChange = { ratio = it },
+        )
+        Spacer(Modifier.height(6.dp))
+        MirrorButton(
+            mirrored = mirrored,
+            onToggle = { mirrored = !mirrored },
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -427,6 +434,32 @@ private fun ChartPlayer(
             },
             fontSize = 10.sp,
             color = secondary.copy(alpha = 0.8f),
+        )
+    }
+}
+
+/** Full-width toggle bar for mirroring the chart left ↔ right. */
+@Composable
+private fun MirrorButton(
+    mirrored: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (mirrored) StateAccent else MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "谱面镜像",
+            fontSize = 12.sp,
+            fontWeight = if (mirrored) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (mirrored) Color.White else onSurface.copy(alpha = 0.55f),
         )
     }
 }
@@ -758,6 +791,7 @@ private fun DrawScope.drawChart(
     time: Float,
     textures: NoteTextures,
     ratio: Float,
+    mirrored: Boolean = false,
 ) {
     val width = size.width
     val height = size.height
@@ -781,6 +815,17 @@ private fun DrawScope.drawChart(
         right = field.left + field.width,
         bottom = field.top + field.height,
     ) {
+        // Mirroring flips every painted element (fields, judge lines, notes)
+        // around the vertical centre line of the visible play field.
+        withTransform({
+            if (mirrored) {
+                scale(
+                    scaleX = -1f,
+                    scaleY = 1f,
+                    pivot = Offset(field.left + field.width / 2f, field.top + field.height / 2f),
+                )
+            }
+        }) {
         // Noise fields are translucent background sheets: draw them first so
         // judge lines and notes always read on top, exactly as official
         // captures show.
@@ -846,6 +891,7 @@ private fun DrawScope.drawChart(
                     )
                 }
             }
+        }
         }
     }
 }
