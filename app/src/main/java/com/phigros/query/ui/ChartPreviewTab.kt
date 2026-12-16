@@ -333,7 +333,7 @@ internal fun ChartPlayer(
     // Simulated hits: official click animation + hit sound when notes reach
     // their judge line. Off by default.
     var simulateClicks by remember(chart) { mutableStateOf(false) }
-    // Blue glow on the note(s) whose hit moment is nearest to the current
+    // Green glow on the note(s) whose hit moment is nearest to the current
     // preview time. Off by default.
     var highlightNearest by remember(chart) { mutableStateOf(false) }
 
@@ -562,7 +562,7 @@ private fun SimulateClickButton(
     }
 }
 
-/** Full-width toggle bar for the blue highlight on the nearest notes. */
+/** Full-width toggle bar for the green highlight on the nearest notes. */
 @Composable
 private fun NearestHighlightButton(
     enabled: Boolean,
@@ -718,8 +718,8 @@ private val BlockReadyColor = Color(0xFFFF7A88)
 /** Gold used for judge lines that are currently active (visible) on screen. */
 private val JudgeLineGold = Color(0xFFFFD04A)
 
-/** Bright blue glow used to mark the note(s) closest to their judge line. */
-private val NearestHighlightBlue = Color(0xFF4DA3FF)
+/** Bright green glow used to mark the note(s) closest to their judge line. */
+private val NearestHighlightGreen = Color(0xFF3DFF7A)
 
 /** Seconds a block blinks in its "ready" phase right before it activates. */
 private const val BLOCK_READY_SECONDS = 0.5f
@@ -763,7 +763,7 @@ private const val HL_HOLD_HEIGHT_SCALE = 2048f / 2000f
 private const val HL_HOLD_TOP_PAD = 49f / 2000f
 
 /** Highlight state of one note in the current frame. */
-private enum class NoteHighlight { NONE, BLUE, YELLOW }
+private enum class NoteHighlight { NONE, GREEN, YELLOW }
 
 /** Tolerance for treating two hit times as simultaneous (seconds). */
 private const val MULTI_HIT_TOLERANCE = 0.002f
@@ -1023,7 +1023,7 @@ private fun DrawScope.drawChart(
         drawBlockAreas(chart.blockAreas, time, noise, field)
 
         // Time distance from the playhead to the closest note, evaluated once
-        // per frame; every note tied for that distance gets the blue glow.
+        // per frame; every note tied for that distance gets the green glow.
         val nearestDelta = if (highlightNearest) nearestHitDelta(hitPoints, time) else Float.MAX_VALUE
 
         for (line in chart.lines) {
@@ -1192,13 +1192,13 @@ private fun noteHighlight(
     highlightNearest: Boolean,
     nearestDelta: Float,
 ): NoteHighlight {
-    // Multi-press highlight is always on and takes precedence over the blue
+    // Multi-press highlight is always on and takes precedence over the green
     // nearest-note glow: a double press is a stronger reading cue.
     if (hasMultiHit(points, note.time)) return NoteHighlight.YELLOW
     if (highlightNearest && nearestDelta < Float.MAX_VALUE &&
         abs(abs(note.time - time) - nearestDelta) <= NEAREST_HIT_TOLERANCE
     ) {
-        return NoteHighlight.BLUE
+        return NoteHighlight.GREEN
     }
     return NoteHighlight.NONE
 }
@@ -1581,17 +1581,17 @@ private fun DrawScope.drawPreviewNote(
                     above = above,
                     highlight = true,
                 )
-                NoteHighlight.BLUE -> {
+                NoteHighlight.GREEN -> {
                     drawHoldSprite(
                         image = textures.holdHl,
                         centerX = centerX,
                         headY = centerY,
                         tailY = tailY,
                         width = holdWidth,
-                        alpha = alpha * 0.96f,
+                        alpha = alpha,
                         above = above,
                         highlight = true,
-                        colorFilter = ColorFilter.tint(NearestHighlightBlue, BlendMode.SrcIn),
+                        colorFilter = ColorFilter.tint(NearestHighlightGreen, BlendMode.SrcIn),
                     )
                     drawHoldSprite(
                         image = textures.hold,
@@ -1620,7 +1620,8 @@ private fun DrawScope.drawPreviewNote(
 /**
  * Draws a Tap / Drag / Flick with its highlight state: the official multi-press
  * sprite (yellow glow) replaces the normal one, while the nearest-note marker
- * lays a blue-tinted copy of that glow underneath so the note keeps its colour.
+ * lays a green-tinted copy of that glow underneath (plus a wider halo) so the note
+ * stays recognisable while the green marker reads clearly.
  */
 private fun DrawScope.drawNoteSpriteWithHighlight(
     normal: ImageBitmap?,
@@ -1637,15 +1638,27 @@ private fun DrawScope.drawNoteSpriteWithHighlight(
     val hlHeight = height * hlHeightScale
     when (highlight) {
         NoteHighlight.YELLOW -> drawNoteSprite(hl, centerX, centerY, hlWidth, hlHeight, alpha)
-        NoteHighlight.BLUE -> {
+        NoteHighlight.GREEN -> {
+            val tint = ColorFilter.tint(NearestHighlightGreen, BlendMode.SrcIn)
+            // An extra, slightly expanded glow layer makes the green halo read
+            // clearly even over bright noise fields.
+            drawNoteSprite(
+                image = hl,
+                centerX = centerX,
+                centerY = centerY,
+                width = hlWidth * 1.10f,
+                height = hlHeight * 1.18f,
+                alpha = alpha * 0.55f,
+                colorFilter = tint,
+            )
             drawNoteSprite(
                 image = hl,
                 centerX = centerX,
                 centerY = centerY,
                 width = hlWidth,
                 height = hlHeight,
-                alpha = alpha * 0.96f,
-                colorFilter = ColorFilter.tint(NearestHighlightBlue, BlendMode.SrcIn),
+                alpha = alpha,
+                colorFilter = tint,
             )
             drawNoteSprite(normal, centerX, centerY, width, height, alpha)
         }
