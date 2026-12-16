@@ -28,6 +28,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Casino
+import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.runtime.Composable
@@ -101,6 +102,7 @@ fun ToolsScreen(
     onOpenSearch: () -> Unit,
     onOpenRandomDraw: () -> Unit,
     onOpenPushSimulator: () -> Unit,
+    onOpenChartTool: () -> Unit,
 ) {
     val scrollBehavior = MiuixScrollBehavior(rememberTopAppBarState())
     val transparentTopBar = liquidGlass || hasBackground
@@ -159,6 +161,18 @@ fun ToolsScreen(
                     subtitle = "按难度与定数范围随机抽取一张谱面",
                     accent = StatePurple,
                     onClick = onOpenRandomDraw,
+                    liquidGlass = liquidGlass,
+                    hasBackground = hasBackground,
+                    backdrop = backdrop,
+                )
+            }
+            item {
+                ToolEntryRow(
+                    icon = Icons.Rounded.PlayCircle,
+                    title = "谱面预览",
+                    subtitle = "导入本地谱面文件并在内置模拟器中播放，附带示例谱面",
+                    accent = StateSuccess,
+                    onClick = onOpenChartTool,
                     liquidGlass = liquidGlass,
                     hasBackground = hasBackground,
                     backdrop = backdrop,

@@ -305,10 +305,11 @@ private fun ChartMessage(
 }
 
 @Composable
-private fun ChartPlayer(
+internal fun ChartPlayer(
     chart: ChartPreview,
-    fromCache: Boolean,
-    onRefresh: () -> Unit,
+    fromCache: Boolean = true,
+    onRefresh: (() -> Unit)? = null,
+    hint: String? = null,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -455,13 +456,15 @@ private fun ChartPlayer(
                 fontSize = 11.sp,
                 color = secondary,
             )
-            IconButton(onClick = onRefresh) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "重新下载谱面",
-                    tint = secondary,
-                    modifier = Modifier.size(18.dp),
-                )
+            if (onRefresh != null) {
+                IconButton(onClick = onRefresh) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "重新下载谱面",
+                        tint = secondary,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
             }
         }
         Slider(
@@ -479,7 +482,7 @@ private fun ChartPlayer(
             ),
         )
         Text(
-            text = if (fromCache) {
+            text = hint ?: if (fromCache) {
                 "上下拖动浏览谱面 · 点按“屏幕比例”可切换显示区"
             } else {
                 "上下拖动浏览谱面 · 点按“屏幕比例”可切换显示区 · 首次预览需下载约 1 MB 谱面文件"
