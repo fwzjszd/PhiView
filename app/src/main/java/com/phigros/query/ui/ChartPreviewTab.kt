@@ -31,6 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -42,7 +43,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
@@ -70,6 +74,7 @@ import com.phigros.query.data.ChartPreview
 import com.phigros.query.data.ChartRepository
 import com.phigros.query.data.NoteType
 import com.phigros.query.data.PreviewBlockArea
+import com.phigros.query.data.PreviewLine
 import com.phigros.query.data.PreviewNote
 import com.phigros.query.data.ScoreRecord
 import com.phigros.query.data.SongInfo
@@ -306,9 +311,15 @@ private fun ChartPlayer(
     onRefresh: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
     val onSurface = MiuixTheme.colorScheme.onSurface
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     val textures = rememberNoteTextures()
+    val soundPlayer = remember(context) { HitSoundPlayer(context.applicationContext) }
+    DisposableEffect(soundPlayer) {
+        onDispose { soundPlayer.release() }
+    }
+    val hitPoints = remember(chart) { buildHitPoints(chart) }
     val duration = chart.duration.coerceAtLeast(1f)
     var time by remember(chart) { mutableFloatStateOf(0f) }
     var playing by remember(chart) { mutableStateOf(false) }
@@ -318,21 +329,52 @@ private fun ChartPlayer(
     var ratioExpanded by remember(chart) { mutableStateOf(false) }
     // Horizontal mirror of the whole chart (left ↔ right).
     var mirrored by remember(chart) { mutableStateOf(false) }
+    // Simulated hits: official click animation + hit sound when notes reach
+    // their judge line. Off by default.
+    var simulateClicks by remember(chart) { mutableStateOf(false) }
+
+    // Triggers the hit sounds for notes whose hit time falls in (fromTime, toTime].
+    // Long jumps (seeks) are ignored so scrubbing never bursts the sound pool.
+    val triggerHits: (Float, Float) -> Unit = remember(hitPoints, soundPlayer) {
+        { fromTime, toTime ->
+            if (toTime > fromTime && toTime - fromTime <= MAX_HIT_TRIGGER_SECONDS) {
+                val start = upperBound(hitPoints, fromTime)
+                val end = upperBound(hitPoints, toTime)
+                if (end > start) {
+                    var taps = 0
+                    var drags = 0
+                    var flicks = 0
+                    for (index in start until end) {
+                        when (hitPoints[index].type) {
+                            NoteType.DRAG -> drags++
+                            NoteType.FLICK -> flicks++
+                            else -> taps++
+                        }
+                    }
+                    if (taps > 0) soundPlayer.play(NoteType.TAP, taps)
+                    if (drags > 0) soundPlayer.play(NoteType.DRAG, drags)
+                    if (flicks > 0) soundPlayer.play(NoteType.FLICK, flicks)
+                }
+            }
+        }
+    }
 
     // Playback: advance the preview clock with the frame callback so the
-    // scrolling matches real time without any audio playing.
+    // scrolling matches real time; when simulated clicks are enabled the same
+    // clock fires the hit sounds and paints the hit animation.
     LaunchedEffect(playing, chart) {
         if (!playing) return@LaunchedEffect
         var last = 0L
         while (isActive) {
             withFrameNanos { frame ->
                 if (last != 0L) {
-                    val next = time + (frame - last) / 1_000_000_000f
+                    val old = time
+                    val next = old + (frame - last) / 1_000_000_000f
+                    val target = next.coerceAtMost(duration)
+                    if (simulateClicks) triggerHits(old, target)
+                    time = target
                     if (next >= duration) {
-                        time = duration
                         playing = false
-                    } else {
-                        time = next
                     }
                 }
                 last = frame
@@ -367,7 +409,9 @@ private fun ChartPlayer(
                         }
                     },
             ) {
-                Canvas(Modifier.fillMaxSize()) { drawChart(chart, time, textures, ratio, mirrored) }
+                Canvas(Modifier.fillMaxSize()) {
+                    drawChart(chart, time, textures, ratio, mirrored, simulateClicks, hitPoints)
+                }
             }
         }
 
@@ -384,8 +428,16 @@ private fun ChartPlayer(
             onToggle = { mirrored = !mirrored },
         )
         Spacer(Modifier.height(6.dp))
+        SimulateClickButton(
+            enabled = simulateClicks,
+            onToggle = { simulateClicks = !simulateClicks },
+        )
+        Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = { playing = !playing }) {
+            IconButton(onClick = {
+                if (!playing && time >= duration - 0.001f) time = 0f
+                playing = !playing
+            }) {
                 Icon(
                     imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (playing) "暂停" else "播放",
@@ -460,6 +512,32 @@ private fun MirrorButton(
             fontSize = 12.sp,
             fontWeight = if (mirrored) FontWeight.SemiBold else FontWeight.Normal,
             color = if (mirrored) Color.White else onSurface.copy(alpha = 0.55f),
+        )
+    }
+}
+
+/** Full-width toggle bar for the simulated hit animation + hit sounds. */
+@Composable
+private fun SimulateClickButton(
+    enabled: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (enabled) StateAccent else MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .clickable(onClick = onToggle)
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = "模拟点击",
+            fontSize = 12.sp,
+            fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (enabled) Color.White else onSurface.copy(alpha = 0.55f),
         )
     }
 }
@@ -606,14 +684,28 @@ private const val TAP_RATIO = 100f / 989f
 private const val DRAG_RATIO = 60f / 989f
 private const val FLICK_RATIO = 200f / 989f
 
-/** Official note sprites plus the animated noise-field frames, built once per screen. */
+/** Official note sprites, noise-field frames and hit-effect frames, built once per screen. */
 private class NoteTextures(
     val tap: ImageBitmap?,
     val drag: ImageBitmap?,
     val flick: ImageBitmap?,
     val hold: ImageBitmap?,
     val noise: List<ImageBitmap>,
+    val hitFx: List<ImageBitmap>,
 )
+
+/**
+ * Official hit-effect animation ("NewHitFx"): 30 frames played at 60 fps,
+ * 0.5 seconds in total. The frames are a white alpha mask tinted by the
+ * SpriteRenderer colour in game (Perfect: #FFECA0 @ 0.8824).
+ */
+private const val HIT_FX_FRAME_COUNT = 30
+private const val HIT_FX_DURATION = 0.5f
+private const val HIT_FX_SIZE_FACTOR = 1.35f
+private const val HIT_FX_ALPHA = 0.8824f
+private const val HIT_FX_PARTICLES = 4
+private const val HIT_FX_PARTICLE_LIFETIME = 0.5f
+private val HitFxColor = Color(0xFFFFECA0)
 
 /**
  * Speckle frames of the Phigros 4.0 noise field. The AE template builds the
@@ -703,7 +795,20 @@ private fun rememberNoteTextures(): NoteTextures {
             flick = loadNoteTexture(context, R.drawable.note_flick),
             hold = loadNoteTexture(context, R.drawable.note_hold, maxSize = 256),
             noise = List(NOISE_FRAME_COUNT) { createNoiseFrame(7919 * it + 17) },
+            hitFx = loadHitFxFrames(context),
         )
+    }
+}
+
+/** Decodes the bundled official hit-effect frames in playback order. */
+private fun loadHitFxFrames(context: Context): List<ImageBitmap> = buildList {
+    for (index in 0 until HIT_FX_FRAME_COUNT) {
+        val name = String.format(Locale.US, "hitfx/nhit_%02d.png", index)
+        runCatching {
+            context.assets.open(name).use { stream ->
+                BitmapFactory.decodeStream(stream)?.asImageBitmap()
+            }
+        }.getOrNull()?.let(::add)
     }
 }
 
@@ -792,6 +897,8 @@ private fun DrawScope.drawChart(
     textures: NoteTextures,
     ratio: Float,
     mirrored: Boolean = false,
+    simulateClicks: Boolean = false,
+    hitPoints: List<HitPoint> = emptyList(),
 ) {
     val width = size.width
     val height = size.height
@@ -892,7 +999,151 @@ private fun DrawScope.drawChart(
                 }
             }
         }
+        if (simulateClicks) {
+            drawHitEffects(hitPoints, time, field, scaleX, noteWidth, textures.hitFx)
         }
+        }
+    }
+}
+
+/** One note arriving on its judge line, reduced to what the click effect needs. */
+private class HitPoint(
+    val time: Float,
+    val type: Int,
+    /** `moveX` of the judge line at [time] (0..1 across the field). */
+    val lineX: Float,
+    /** `moveY` of the judge line at [time] (0..1 from bottom). */
+    val lineY: Float,
+    /** Canvas rotation of the judge line at [time] (degrees, y-down). */
+    val rotationDeg: Float,
+    /** Official `positionX` of the note, offset along the rotated line. */
+    val noteX: Float,
+)
+
+/** Seconds of preview time a single hit sound trigger may cover. */
+private const val MAX_HIT_TRIGGER_SECONDS = 0.25f
+
+/** Collects every note's hit moment, sorted by time for cheap window queries. */
+private fun buildHitPoints(chart: ChartPreview): List<HitPoint> {
+    val points = ArrayList<HitPoint>(chart.noteCount.coerceAtLeast(0))
+    fun addLine(line: PreviewLine) {
+        line.above.forEach { note -> points += hitPointOf(line, note) }
+        line.below.forEach { note -> points += hitPointOf(line, note) }
+    }
+    chart.lines.forEach(::addLine)
+    points.sortBy { it.time }
+    return points
+}
+
+private fun hitPointOf(line: PreviewLine, note: PreviewNote): HitPoint {
+    val t = note.time
+    return HitPoint(
+        time = t,
+        type = note.type,
+        lineX = line.moveX(t),
+        lineY = line.moveY(t),
+        rotationDeg = -line.rotation(t),
+        noteX = note.x,
+    )
+}
+
+/** First index whose time is >= [time]. */
+private fun lowerBound(points: List<HitPoint>, time: Float): Int {
+    var low = 0
+    var high = points.size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (points[mid].time < time) low = mid + 1 else high = mid
+    }
+    return low
+}
+
+/** First index whose time is > [time]. */
+private fun upperBound(points: List<HitPoint>, time: Float): Int {
+    var low = 0
+    var high = points.size
+    while (low < high) {
+        val mid = (low + high) ushr 1
+        if (points[mid].time <= time) low = mid + 1 else high = mid
+    }
+    return low
+}
+
+/**
+ * Paints the official hit effect for every note that was hit within the last
+ * [HIT_FX_DURATION] seconds: the 30-frame NewHitFx animation (tinted with the
+ * Perfect colour) plus the four white square particles emitted by the
+ * in-game particle system. Each effect stays anchored to the judge line pose
+ * at its own hit time, so moving judge lines do not drag it around.
+ */
+private fun DrawScope.drawHitEffects(
+    points: List<HitPoint>,
+    time: Float,
+    field: DisplayField,
+    scaleX: Float,
+    noteWidth: Float,
+    frames: List<ImageBitmap>,
+) {
+    if (points.isEmpty() || frames.isEmpty()) return
+    val start = lowerBound(points, time - HIT_FX_DURATION)
+    val end = upperBound(points, time)
+    val effectSize = noteWidth * HIT_FX_SIZE_FACTOR
+    val unit = effectSize / 2.56f
+    val particleSquare = 0.3f * unit
+    val initialRadius = 0.2f * unit
+    val speedScale = effectSize / 6.4f
+
+    for (index in start until end) {
+        val event = points[index]
+        val age = time - event.time
+        if (age < 0f || age >= HIT_FX_DURATION) continue
+
+        val radians = Math.toRadians(event.rotationDeg.toDouble())
+        val offset = scaleX * event.noteX
+        val centerX = field.left + field.width * event.lineX + (offset * cos(radians)).toFloat()
+        val centerY = field.top + field.height * (1f - event.lineY) + (offset * sin(radians)).toFloat()
+
+        // Four white axis-aligned squares flung outwards; each spawns 10 ms
+        // after the previous one and fades linearly over 0.5 s.
+        val seedBase = (event.time * 1000f).toLong() * 2654435761L
+            .xor((event.noteX * 1000f).toLong() * 40503L)
+            .xor(index.toLong() * 2246822519L)
+        for (k in 0 until HIT_FX_PARTICLES) {
+            val particleAge = age - k / 100f
+            if (particleAge < 0f || particleAge > HIT_FX_PARTICLE_LIFETIME) continue
+            val random = java.util.Random(seedBase xor ((k + 1).toLong() * 1013904223L))
+            random.nextFloat()
+            random.nextFloat()
+            val angle = random.nextFloat() * (2f * PI.toFloat())
+            val speed = (15f + random.nextFloat() * 20f) * speedScale
+            val radius = initialRadius * (1f - 0.2f * random.nextFloat())
+            val travelled = speed / 5f * (1f - kotlin.math.exp(-5f * particleAge))
+            val px = centerX + cos(angle) * (radius + travelled)
+            val py = centerY + sin(angle) * (radius + travelled)
+            val alpha = HIT_FX_ALPHA * (1f - particleAge / HIT_FX_PARTICLE_LIFETIME)
+            drawRect(
+                color = Color.White.copy(alpha = alpha),
+                topLeft = Offset(px - particleSquare / 2f, py - particleSquare / 2f),
+                size = Size(particleSquare, particleSquare),
+            )
+        }
+
+        val frameIndex = (age / HIT_FX_DURATION * frames.size).toInt().coerceIn(0, frames.size - 1)
+        val half = effectSize / 2f
+        drawImage(
+            image = frames[frameIndex],
+            dstOffset = IntOffset(
+                (centerX - half).roundToInt(),
+                (centerY - half).roundToInt(),
+            ),
+            dstSize = IntSize(
+                effectSize.roundToInt().coerceAtLeast(1),
+                effectSize.roundToInt().coerceAtLeast(1),
+            ),
+            alpha = HIT_FX_ALPHA,
+            colorFilter = ColorFilter.tint(HitFxColor, BlendMode.SrcIn),
+            filterQuality = FilterQuality.Medium,
+        )
     }
 }
 
