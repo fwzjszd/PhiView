@@ -553,9 +553,9 @@ private val ChartBackground = Color(0xFF0C1017)
 // fractal noise → mosaic → levels → find edges → Deep Glow. The result reads
 // as a dark red static sheet with ember/white-hot grains and a pale boiling
 // rim wrapped in a hot red halo.
-private val BlockBaseColor = Color(0xFF2F0304)
-private val BlockEdgeColor = Color(0xFFFFC6CE)
-private val BlockGlowColor = Color(0xFFFF2B44)
+private val BlockBaseColor = Color(0xFF551213)
+private val BlockEdgeColor = Color(0xFFFFD9CC)
+private val BlockGlowColor = Color(0xFFD0202F)
 private val BlockReadyColor = Color(0xFFFF7A88)
 
 /** Seconds a block blinks in its "ready" phase right before it activates. */
@@ -588,40 +588,65 @@ private class NoteTextures(
  * boiling red static while staying cheap to draw.
  */
 private const val NOISE_FRAME_COUNT = 6
-private const val NOISE_FRAME_SIZE = 256
+private const val NOISE_FRAME_SIZE = 512
 private const val NOISE_FRAME_FPS = 24f
 
+/**
+ * One static frame, matched against the official capture: the sheet is almost
+ * entirely deep maroon (90% of pixels sit around #4x1020), dusted with sparse
+ * warm-pale specks and only ~1% hot grains. Most pixels keep a low alpha so
+ * the sheet stays translucent and the field below reads through; no bright
+ * scan-line bands (those blew the whole area out to pink).
+ */
 private fun createNoiseFrame(seed: Int): ImageBitmap {
     val random = java.util.Random(seed.toLong())
     val size = NOISE_FRAME_SIZE
     val pixels = IntArray(size * size)
     var y = 0
+    // Slow variation across the tile so the static has soft cloudy patches
+    // instead of a flat random field.
+    val cloud = Array(16) { FloatArray(16) { random.nextFloat() } }
     while (y < size) {
-        val cellHeight = 2 + random.nextInt(5) // 2..6 px mosaic rows
-        // Occasional brighter scan-line band, like the tiled/displaced noise
-        // layer of the template.
-        val band = random.nextFloat() < 0.14f
-        val whiteCut = if (band) 0.06f else 0.008f
-        val pinkCut = if (band) 0.22f else 0.035f
-        val emberCut = if (band) 0.48f else 0.15f
-        val midCut = if (band) 0.78f else 0.42f
+        val cellHeight = 1 + random.nextInt(2) // 1..2 px fine grain
+        val cloudRow = ((y * 16) / size).coerceIn(0, 15)
         var x = 0
         while (x < size) {
-            val cellWidth = 3 + random.nextInt(9) // 3..11 px mosaic cells
+            val cellWidth = 1 + random.nextInt(2)
+            val cloudCol = ((x * 16) / size).coerceIn(0, 15)
+            val cloudShade = cloud[cloudRow][cloudCol] * 0.6f +
+                cloud[(cloudRow + 1) and 15][cloudCol] * 0.4f
             val roll = random.nextFloat()
-            val color = when {
-                roll < whiteCut -> 0xFFFFE3E6.toInt() // white-hot grain
-                roll < pinkCut -> 0xFFFF5E6E.toInt() // hot pink speck
-                roll < emberCut -> 0xFFB8401F.toInt() // ember orange (#98350A family)
-                roll < midCut -> 0xFF7E171A.toInt() // mid red
-                roll < 0.75f -> 0xFF4B0A0E.toInt() // dark red
-                else -> 0xFF2F0304.toInt() // template base maroon
+            val alpha: Int
+            val rgb: Int
+            when {
+                // ~1.5% warm pale dust grains
+                roll < 0.015f -> {
+                    val hot = random.nextFloat() < 0.22f
+                    if (hot) {
+                        rgb = 0xFFF3DCC0.toInt() // white-hot grain (warm, not pink)
+                        alpha = 150 + random.nextInt(80)
+                    } else {
+                        rgb = 0xFFC98B72.toInt() // dim warm dust
+                        alpha = 70 + random.nextInt(70)
+                    }
+                }
+                // ~8% slightly lighter maroon grains
+                roll < 0.095f -> {
+                    rgb = 0xFF7A1D18.toInt()
+                    alpha = 55 + random.nextInt(55)
+                }
+                // remaining 90%: very dark, low-alpha maroon variation
+                else -> {
+                    val shade = (cloudShade * 26f).toInt()
+                    rgb = (0xFF33080A.toInt() + shade)
+                    alpha = 8 + random.nextInt(30)
+                }
             }
             val endX = minOf(x + cellWidth, size)
             val endY = minOf(y + cellHeight, size)
             for (py in y until endY) {
                 val row = py * size
-                for (px in x until endX) pixels[row + px] = color
+                for (px in x until endX) pixels[row + px] = (alpha shl 24) or (rgb and 0x00FFFFFF)
             }
             x = endX
         }
@@ -753,6 +778,13 @@ private fun DrawScope.drawChart(
         right = field.left + field.width,
         bottom = field.top + field.height,
     ) {
+        // Noise fields are translucent background sheets: draw them first so
+        // judge lines and notes always read on top, exactly as official
+        // captures show.
+        val noiseFrames = textures.noise
+        val noise = noiseFrames[(time * NOISE_FRAME_FPS).toInt().mod(noiseFrames.size)]
+        drawBlockAreas(chart.blockAreas, time, noise, field)
+
         for (line in chart.lines) {
             val lineAlpha = line.alpha(time).coerceIn(0f, 1f)
             // A judge line can be fully transparent while its notes keep
@@ -810,11 +842,6 @@ private fun DrawScope.drawChart(
                 }
             }
         }
-        // The static field is re-rolled ~24 times a second in game; cycle the
-        // pre-generated frames so the sheet boils the same way.
-        val noiseFrames = textures.noise
-        val noise = noiseFrames[(time * NOISE_FRAME_FPS).toInt().mod(noiseFrames.size)]
-        drawBlockAreas(chart.blockAreas, time, noise, field)
     }
 }
 
@@ -961,30 +988,30 @@ private fun DrawScope.drawBlock(
 
     if (!active) {
         // Ready / fading: the game shows the area as a faint red silhouette
-        // ("有时出现前会用淡红色表示区域") before it turns into solid static.
-        val fill = 0.18f * opacity
-        drawPath(path, BlockBaseColor.copy(alpha = fill))
-        drawPath(path, BlockReadyColor.copy(alpha = 0.14f * opacity))
-        drawPath(path, BlockReadyColor.copy(alpha = 0.45f * opacity), style = Stroke(width = 1.dp.toPx()))
-        drawPath(path, BlockGlowColor.copy(alpha = 0.10f * opacity), style = Stroke(width = 6.dp.toPx()))
+        // ("有时出现前会用淡红色表示区域") before it turns into static.
+        drawPath(path, BlockBaseColor.copy(alpha = 0.14f * opacity))
+        drawPath(path, BlockReadyColor.copy(alpha = 0.10f * opacity))
+        drawPath(path, BlockReadyColor.copy(alpha = 0.34f * opacity), style = Stroke(width = 1.dp.toPx()))
+        drawPath(path, BlockGlowColor.copy(alpha = 0.06f * opacity), style = Stroke(width = 6.dp.toPx()))
         return
     }
 
-    // Active: an opaque maroon sheet with mosaic static that hides what is
-    // behind it. Stacked strokes widen the edge into a soft Deep Glow halo and
-    // a pale crisp rim, approximating the template's edge-glow pass.
-    drawPath(path, BlockBaseColor.copy(alpha = 0.88f * opacity))
+    // Active: a translucent deep-maroon static sheet. Alpha is kept below 1
+    // and the noise frames themselves carry low alpha, so the playfield shows
+    // through; notes are painted later on a higher layer. Stacked strokes
+    // widen the edge into a soft halo plus a pale crisp rim.
+    drawPath(path, BlockBaseColor.copy(alpha = 0.86f * opacity))
     if (noise != null) {
         drawPath(
             path = path,
             brush = ShaderBrush(ImageShader(noise, TileMode.Repeated, TileMode.Repeated)),
-            alpha = 0.94f * opacity,
+            alpha = 0.92f * opacity,
         )
     }
-    drawPath(path, BlockGlowColor.copy(alpha = 0.10f * opacity), style = Stroke(width = 18.dp.toPx()))
-    drawPath(path, BlockGlowColor.copy(alpha = 0.16f * opacity), style = Stroke(width = 9.dp.toPx()))
-    drawPath(path, BlockGlowColor.copy(alpha = 0.30f * opacity), style = Stroke(width = 4.dp.toPx()))
-    drawPath(path, BlockEdgeColor.copy(alpha = 0.92f * opacity), style = Stroke(width = 1.3.dp.toPx()))
+    drawPath(path, BlockGlowColor.copy(alpha = 0.05f * opacity), style = Stroke(width = 16.dp.toPx()))
+    drawPath(path, BlockGlowColor.copy(alpha = 0.08f * opacity), style = Stroke(width = 8.dp.toPx()))
+    drawPath(path, BlockGlowColor.copy(alpha = 0.16f * opacity), style = Stroke(width = 3.5.dp.toPx()))
+    drawPath(path, BlockEdgeColor.copy(alpha = 0.78f * opacity), style = Stroke(width = 1.2.dp.toPx()))
 }
 
 private fun DrawScope.drawPreviewNote(
