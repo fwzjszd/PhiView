@@ -172,7 +172,7 @@ fun ToolsScreen(
                 ToolEntryRow(
                     icon = Icons.Rounded.MenuBook,
                     title = "术语词典",
-                    subtitle = "按两期教学视频的说法展示常见键型，并附可播放的示例谱面",
+                    subtitle = "展示常见键型术语，并附可播放的示例谱面",
                     accent = StateWarning,
                     onClick = onOpenTermDictionary,
                     liquidGlass = liquidGlass,

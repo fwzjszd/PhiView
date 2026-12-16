@@ -325,7 +325,7 @@ internal fun ChartPlayer(
     var time by remember(chart) { mutableFloatStateOf(0f) }
     var playing by remember(chart) { mutableStateOf(false) }
     // Width / height of the visible play field. Phigros renders 16:9..4:3;
-    // default to 16:9 (the aspect of a typical phone landscape / the reference video).
+    // default to 16:9 (the aspect of a typical phone in landscape).
     var ratio by remember(chart) { mutableFloatStateOf(16f / 9f) }
     var ratioExpanded by remember(chart) { mutableStateOf(false) }
     // Horizontal mirror of the whole chart (left ↔ right).
