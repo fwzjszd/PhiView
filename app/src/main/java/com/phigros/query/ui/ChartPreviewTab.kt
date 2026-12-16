@@ -763,7 +763,7 @@ private const val HL_HOLD_HEIGHT_SCALE = 2048f / 2000f
 private const val HL_HOLD_TOP_PAD = 49f / 2000f
 
 /** Highlight state of one note in the current frame. */
-private enum class NoteHighlight { NONE, GREEN, YELLOW }
+private enum class NoteHighlight { NONE, GREEN, YELLOW, BOTH }
 
 /** Tolerance for treating two hit times as simultaneous (seconds). */
 private const val MULTI_HIT_TOLERANCE = 0.002f
@@ -1192,15 +1192,17 @@ private fun noteHighlight(
     highlightNearest: Boolean,
     nearestDelta: Float,
 ): NoteHighlight {
-    // Multi-press highlight is always on and takes precedence over the green
-    // nearest-note glow: a double press is a stronger reading cue.
-    if (hasMultiHit(points, note.time)) return NoteHighlight.YELLOW
-    if (highlightNearest && nearestDelta < Float.MAX_VALUE &&
+    val multi = hasMultiHit(points, note.time)
+    val nearest = highlightNearest && nearestDelta < Float.MAX_VALUE &&
         abs(abs(note.time - time) - nearestDelta) <= NEAREST_HIT_TOLERANCE
-    ) {
-        return NoteHighlight.GREEN
+    // Both cues can apply at once: a multi-press keeps the official yellow
+    // highlight and gets the green nearest-note outline around it.
+    return when {
+        multi && nearest -> NoteHighlight.BOTH
+        multi -> NoteHighlight.YELLOW
+        nearest -> NoteHighlight.GREEN
+        else -> NoteHighlight.NONE
     }
-    return NoteHighlight.NONE
 }
 
 /** First index whose time is >= [time]. */
@@ -1603,6 +1605,31 @@ private fun DrawScope.drawPreviewNote(
                         above = above,
                     )
                 }
+                NoteHighlight.BOTH -> {
+                    // Green outer halo first, official yellow HL on top.
+                    drawHoldSprite(
+                        image = textures.holdHl,
+                        centerX = centerX,
+                        headY = centerY,
+                        tailY = tailY,
+                        width = holdWidth,
+                        alpha = alpha,
+                        above = above,
+                        highlight = true,
+                        expand = 1.10f,
+                        colorFilter = ColorFilter.tint(NearestHighlightGreen, BlendMode.SrcIn),
+                    )
+                    drawHoldSprite(
+                        image = textures.holdHl,
+                        centerX = centerX,
+                        headY = centerY,
+                        tailY = tailY,
+                        width = holdWidth,
+                        alpha = alpha,
+                        above = above,
+                        highlight = true,
+                    )
+                }
                 NoteHighlight.NONE -> drawHoldSprite(
                     image = textures.hold,
                     centerX = centerX,
@@ -1662,6 +1689,29 @@ private fun DrawScope.drawNoteSpriteWithHighlight(
             )
             drawNoteSprite(normal, centerX, centerY, width, height, alpha)
         }
+        NoteHighlight.BOTH -> {
+            val tint = ColorFilter.tint(NearestHighlightGreen, BlendMode.SrcIn)
+            // Green halo wraps around the official yellow multi-press sprite.
+            drawNoteSprite(
+                image = hl,
+                centerX = centerX,
+                centerY = centerY,
+                width = hlWidth * 1.18f,
+                height = hlHeight * 1.28f,
+                alpha = alpha * 0.70f,
+                colorFilter = tint,
+            )
+            drawNoteSprite(
+                image = hl,
+                centerX = centerX,
+                centerY = centerY,
+                width = hlWidth * 1.08f,
+                height = hlHeight * 1.14f,
+                alpha = alpha * 0.85f,
+                colorFilter = tint,
+            )
+            drawNoteSprite(hl, centerX, centerY, hlWidth, hlHeight, alpha)
+        }
         NoteHighlight.NONE -> drawNoteSprite(normal, centerX, centerY, width, height, alpha)
     }
 }
@@ -1681,14 +1731,18 @@ private fun DrawScope.drawHoldSprite(
     above: Boolean,
     highlight: Boolean = false,
     colorFilter: ColorFilter? = null,
+    expand: Float = 1f,
 ) {
     val length = kotlin.math.abs(tailY - headY)
     if (image == null || width <= 0f || length < 1f) return
     val baseTop = minOf(headY, tailY)
-    val drawWidth = if (highlight) width * HL_HOLD_WIDTH_SCALE else width
-    val drawLength = if (highlight) length * HL_HOLD_HEIGHT_SCALE else length
-    val top = if (highlight) baseTop - length * HL_HOLD_TOP_PAD else baseTop
-    val pivotY = baseTop + length / 2f
+    val baseCenter = baseTop + length / 2f
+    val drawWidth = (if (highlight) width * HL_HOLD_WIDTH_SCALE else width) * expand
+    val baseLength = if (highlight) length * HL_HOLD_HEIGHT_SCALE else length
+    val drawLength = baseLength * expand
+    val unexpandedTop = if (highlight) baseTop - length * HL_HOLD_TOP_PAD else baseTop
+    val top = baseCenter + (unexpandedTop - baseCenter) * expand
+    val pivotY = baseCenter
     if (above) {
         drawTextureRect(image, centerX, top, drawWidth, drawLength, alpha, colorFilter)
     } else {
