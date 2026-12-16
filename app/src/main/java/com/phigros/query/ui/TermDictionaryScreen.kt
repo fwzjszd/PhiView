@@ -132,7 +132,9 @@ private val TermEntries = listOf(
         definition = listOf(
             "也就是协调；一般指左右或上下需要点击不同类型的音符或键型。",
         ),
-        detail = emptyList(),
+        detail = listOf(
+            "示例谱面用两条旋转方向相反的判定线，让左右手的 Note 朝不同方向下落，需要同时兼顾、协调处理。",
+        ),
         asset = "term_charts/naolie.json",
         accent = StatePurple,
     ),
