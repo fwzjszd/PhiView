@@ -558,6 +558,9 @@ private val BlockEdgeColor = Color(0xFFFFD9CC)
 private val BlockGlowColor = Color(0xFFD0202F)
 private val BlockReadyColor = Color(0xFFFF7A88)
 
+/** Gold used for judge lines that are currently active (visible) on screen. */
+private val JudgeLineGold = Color(0xFFFFD04A)
+
 /** Seconds a block blinks in its "ready" phase right before it activates. */
 private const val BLOCK_READY_SECONDS = 0.5f
 
@@ -801,8 +804,10 @@ private fun DrawScope.drawChart(
 
             rotate(degrees = degrees, pivot = Offset(lineX, lineY)) {
                 if (lineAlpha > 0.02f) {
+                    // Lines that are visible on screen are the ones actively
+                    // judging; highlight them in gold instead of plain white.
                     drawLine(
-                        color = Color.White.copy(alpha = 0.45f * lineAlpha),
+                        color = JudgeLineGold.copy(alpha = 0.62f * lineAlpha),
                         start = Offset(lineX - field.width, lineY),
                         end = Offset(lineX + field.width, lineY),
                         strokeWidth = lineStroke,
