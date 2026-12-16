@@ -1112,12 +1112,8 @@ private class HitPoint(
     val visibleUntil: Float,
     /** Hold duration in seconds; 0 for one-shot Tap / Drag / Flick notes. */
     val holdDuration: Float = 0f,
-    /** `moveX` of the judge line at [time] (0..1 across the field). */
-    val lineX: Float,
-    /** `moveY` of the judge line at [time] (0..1 from bottom). */
-    val lineY: Float,
-    /** Canvas rotation of the judge line at [time] (degrees, y-down). */
-    val rotationDeg: Float,
+    /** Judge line the note belongs to; its pose is sampled when the effect is drawn. */
+    val line: PreviewLine,
     /** Official `positionX` of the note, offset along the rotated line. */
     val noteX: Float,
     /** True when at least one other note hits at the same moment. */
@@ -1157,9 +1153,7 @@ private fun hitPointOf(line: PreviewLine, note: PreviewNote): HitPoint {
         type = note.type,
         visibleUntil = t + note.hold.coerceAtLeast(0f) + NOTE_FADE_SECONDS,
         holdDuration = note.hold.coerceAtLeast(0f),
-        lineX = line.moveX(t),
-        lineY = line.moveY(t),
-        rotationDeg = -line.rotation(t),
+        line = line,
         noteX = note.x,
     )
 }
@@ -1253,8 +1247,9 @@ private fun upperBound(points: List<HitPoint>, time: Float): Int {
  *
  * [lookback] is the chart's longest hold duration plus one cycle, so the query
  * window reaches back far enough to find a hold whose head landed seconds ago.
- * Each effect stays anchored to the judge line pose at its own hit time, so
- * moving judge lines do not drag it around.
+ * One-shot effects stay at the judge line pose of their hit time. A Hold is
+ * still pressed on its line, so its effect follows the line pose until the tail.
+ * Holds are painted after one-shot hits so a multi-press never covers them.
  */
 private fun DrawScope.drawHitEffects(
     points: List<HitPoint>,
@@ -1274,7 +1269,7 @@ private fun DrawScope.drawHitEffects(
     val initialRadius = 0.2f * unit
     val speedScale = effectSize / 6.4f
 
-    for (index in start until end) {
+    for (pass in 0..1) for (index in start until end) {
         val event = points[index]
         val age = time - event.time
         if (age < 0f) continue
@@ -1282,6 +1277,7 @@ private fun DrawScope.drawHitEffects(
         // span; one-shot notes play it once. Loops are visual only — the hit
         // sound still fires just once at the head (see triggerHits).
         val isHold = event.holdDuration > 0f
+        if (isHold != (pass == 1)) continue
         // Round up to whole animation cycles so the loop ends cleanly at a
         // frame boundary just after the hold tail, instead of cutting mid-pass.
         val activeUntil = if (isHold) {
@@ -1292,10 +1288,11 @@ private fun DrawScope.drawHitEffects(
         val cycle = (age / HIT_FX_DURATION).toInt()
         val cycleAge = age - cycle * HIT_FX_DURATION
 
-        val radians = Math.toRadians(event.rotationDeg.toDouble())
+        val poseTime = if (isHold) kotlin.math.min(time, event.time + event.holdDuration) else event.time
+        val radians = Math.toRadians((-event.line.rotation(poseTime)).toDouble())
         val offset = scaleX * event.noteX
-        val centerX = field.left + field.width * event.lineX + (offset * cos(radians)).toFloat()
-        val centerY = field.top + field.height * (1f - event.lineY) + (offset * sin(radians)).toFloat()
+        val centerX = field.left + field.width * event.line.moveX(poseTime) + (offset * cos(radians)).toFloat()
+        val centerY = field.top + field.height * (1f - event.line.moveY(poseTime)) + (offset * sin(radians)).toFloat()
 
         // Four white axis-aligned squares flung outwards; each spawns 10 ms
         // after the previous one and fades linearly over 0.5 s.
