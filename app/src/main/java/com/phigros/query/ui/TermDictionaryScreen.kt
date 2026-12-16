@@ -167,7 +167,7 @@ private val TermEntries = listOf(
         ),
         detail = listOf(
             "如果一个配置被看作蛇，那么一般被视为是不可换手的。",
-            "示例谱面里蛇是一整排蓝色 Note：每一排从左到右铺满判定线两侧，并随时间左右蜿蜒推进，需要跟随位移连续接下。",
+            "示例谱面里，一条高密度的黄色 Drag 串成蛇，随时间左右蜿蜒移动；蛇的相反一侧点缀着稀疏的蓝色 Tap。跟随蛇左右移动的同时，注意对侧偶尔出现的 Tap。",
         ),
         asset = "term_charts/snake.json",
         accent = StateAccent,
