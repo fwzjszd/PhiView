@@ -321,6 +321,11 @@ internal fun ChartPlayer(
         onDispose { soundPlayer.release() }
     }
     val hitPoints = remember(chart) { buildHitPoints(chart) }
+    // A held note's impact effect keeps looping until its tail; look back far
+    // enough to still find a hold whose head landed seconds before [time].
+    val hitFxLookback = remember(hitPoints) {
+        (hitPoints.maxOfOrNull { it.holdDuration } ?: 0f) + HIT_FX_DURATION
+    }
     val duration = chart.duration.coerceAtLeast(1f)
     var time by remember(chart) { mutableFloatStateOf(0f) }
     var playing by remember(chart) { mutableStateOf(false) }
@@ -422,6 +427,7 @@ internal fun ChartPlayer(
                         mirrored = mirrored,
                         simulateClicks = simulateClicks,
                         hitPoints = hitPoints,
+                        hitFxLookback = hitFxLookback,
                         highlightNearest = highlightNearest,
                     )
                 }
@@ -983,6 +989,7 @@ private fun DrawScope.drawChart(
     mirrored: Boolean = false,
     simulateClicks: Boolean = false,
     hitPoints: List<HitPoint> = emptyList(),
+    hitFxLookback: Float = HIT_FX_DURATION,
     highlightNearest: Boolean = false,
 ) {
     val width = size.width
@@ -1091,7 +1098,7 @@ private fun DrawScope.drawChart(
             }
         }
         if (simulateClicks) {
-            drawHitEffects(hitPoints, time, field, scaleX, noteWidth, textures.hitFx)
+            drawHitEffects(hitPoints, time, field, scaleX, noteWidth, textures.hitFx, hitFxLookback)
         }
         }
     }
@@ -1103,6 +1110,8 @@ private class HitPoint(
     val type: Int,
     /** End of visibility for this note: hold tail (or head) plus fade time. */
     val visibleUntil: Float,
+    /** Hold duration in seconds; 0 for one-shot Tap / Drag / Flick notes. */
+    val holdDuration: Float = 0f,
     /** `moveX` of the judge line at [time] (0..1 across the field). */
     val lineX: Float,
     /** `moveY` of the judge line at [time] (0..1 from bottom). */
@@ -1147,6 +1156,7 @@ private fun hitPointOf(line: PreviewLine, note: PreviewNote): HitPoint {
         time = t,
         type = note.type,
         visibleUntil = t + note.hold.coerceAtLeast(0f) + NOTE_FADE_SECONDS,
+        holdDuration = note.hold.coerceAtLeast(0f),
         lineX = line.moveX(t),
         lineY = line.moveY(t),
         rotationDeg = -line.rotation(t),
@@ -1231,11 +1241,20 @@ private fun upperBound(points: List<HitPoint>, time: Float): Int {
 }
 
 /**
- * Paints the official hit effect for every note that was hit within the last
- * [HIT_FX_DURATION] seconds: the 30-frame NewHitFx animation (tinted with the
- * Perfect colour) plus the four white square particles emitted by the
- * in-game particle system. Each effect stays anchored to the judge line pose
- * at its own hit time, so moving judge lines do not drag it around.
+ * Paints the official hit effect for every note hit at or before [time]: the
+ * 30-frame NewHitFx animation (tinted with the Perfect colour) plus the four
+ * white square particles emitted by the in-game particle system.
+ *
+ * One-shot notes (Tap / Drag / Flick) show a single pass of the animation. A
+ * Hold keeps the effect alive for as long as it is pressed — the animation and
+ * its particle burst reloop every [HIT_FX_DURATION] seconds until the hold
+ * tail, matching how the game keeps the impact under a held note. Only the
+ * very first hit makes a sound (see [triggerHits]); the loops are visual only.
+ *
+ * [lookback] is the chart's longest hold duration plus one cycle, so the query
+ * window reaches back far enough to find a hold whose head landed seconds ago.
+ * Each effect stays anchored to the judge line pose at its own hit time, so
+ * moving judge lines do not drag it around.
  */
 private fun DrawScope.drawHitEffects(
     points: List<HitPoint>,
@@ -1244,9 +1263,10 @@ private fun DrawScope.drawHitEffects(
     scaleX: Float,
     noteWidth: Float,
     frames: List<ImageBitmap>,
+    lookback: Float = HIT_FX_DURATION,
 ) {
     if (points.isEmpty() || frames.isEmpty()) return
-    val start = lowerBound(points, time - HIT_FX_DURATION)
+    val start = lowerBound(points, time - lookback)
     val end = upperBound(points, time)
     val effectSize = noteWidth * HIT_FX_SIZE_FACTOR
     val unit = effectSize / 2.56f
@@ -1257,7 +1277,20 @@ private fun DrawScope.drawHitEffects(
     for (index in start until end) {
         val event = points[index]
         val age = time - event.time
-        if (age < 0f || age >= HIT_FX_DURATION) continue
+        if (age < 0f) continue
+        // A Hold replays the impact animation on a loop for its whole pressed
+        // span; one-shot notes play it once. Loops are visual only — the hit
+        // sound still fires just once at the head (see triggerHits).
+        val isHold = event.holdDuration > 0f
+        // Round up to whole animation cycles so the loop ends cleanly at a
+        // frame boundary just after the hold tail, instead of cutting mid-pass.
+        val activeUntil = if (isHold) {
+            kotlin.math.ceil(event.holdDuration / HIT_FX_DURATION)
+                .coerceAtLeast(1f) * HIT_FX_DURATION
+        } else HIT_FX_DURATION
+        if (age >= activeUntil) continue
+        val cycle = (age / HIT_FX_DURATION).toInt()
+        val cycleAge = age - cycle * HIT_FX_DURATION
 
         val radians = Math.toRadians(event.rotationDeg.toDouble())
         val offset = scaleX * event.noteX
@@ -1269,8 +1302,11 @@ private fun DrawScope.drawHitEffects(
         val seedBase = (event.time * 1000f).toLong() * 2654435761L
             .xor((event.noteX * 1000f).toLong() * 40503L)
             .xor(index.toLong() * 2246822519L)
+            // Vary the particle pattern per loop so a held note's repeated
+            // bursts do not look like one frozen frame on a timer.
+            .xor(cycle.toLong() * 1013904223L)
         for (k in 0 until HIT_FX_PARTICLES) {
-            val particleAge = age - k / 100f
+            val particleAge = cycleAge - k / 100f
             if (particleAge < 0f || particleAge > HIT_FX_PARTICLE_LIFETIME) continue
             val random = java.util.Random(seedBase xor ((k + 1).toLong() * 1013904223L))
             random.nextFloat()
@@ -1289,7 +1325,7 @@ private fun DrawScope.drawHitEffects(
             )
         }
 
-        val frameIndex = (age / HIT_FX_DURATION * frames.size).toInt().coerceIn(0, frames.size - 1)
+        val frameIndex = (cycleAge / HIT_FX_DURATION * frames.size).toInt().coerceIn(0, frames.size - 1)
         val half = effectSize / 2f
         drawImage(
             image = frames[frameIndex],
