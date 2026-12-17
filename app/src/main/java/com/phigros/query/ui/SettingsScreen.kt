@@ -795,7 +795,7 @@ fun AboutScreen(
     if (showLicenses) {
         InfoListDialog(
             title = "开放源代码许可",
-            intro = "本应用在开发中使用或参考了以下开源项目，在此向各项目作者致谢：",
+            intro = "PhiView 原创代码采用 AGPL-3.0-only；第三方开源许可文本随包附带。Phigros 游戏素材、曲绘和数据不因本项目许可证而获得再分发授权。",
             entries = licenseEntries,
             accent = StateAccent,
             onDismiss = { showLicenses = false },
@@ -870,6 +870,13 @@ private data class InfoEntry(
 
 private val licenseEntries = listOf(
     InfoEntry(
+        name = "PhiView 原创代码",
+        tag = "AGPL-3.0-only",
+        description = "项目自身源代码的许可证；完整文本见源码仓库 LICENSE。",
+        credit = "Copyright © fwzjszd and contributors",
+        url = "https://github.com/fwzjszd/PhiView/blob/main/LICENSE",
+    ),
+    InfoEntry(
         name = "AndroidX / Jetpack Compose",
         tag = "Apache-2.0",
         description = "界面框架与基础组件。",
@@ -940,23 +947,23 @@ private val licenseEntries = listOf(
         url = "https://github.com/lchzh3473/sim-phi",
     ),
     InfoEntry(
-        name = "Phigros 官方音符材质",
-        tag = "版权归 Pigeon Games",
-        description = "谱面预览中 Tap / Drag / Flick 的贴图。",
-        credit = "Provided via PhiStudio-Rust skin pack",
-        url = "https://github.com/BigCamper68/PhiStudio-Rust",
+        name = "Phigros 游戏素材（内置）",
+        tag = "非开源素材 / 版权归各权利人",
+        description = "包括音符贴图、击打音效与特效帧、头像和部分游戏数据；不属于 AGPL 许可范围，公开分发前须确认授权。",
+        credit = "Pigeon Games / 各自原作者；许可文本不代表素材授权",
+        url = "https://www.bilibili.com/opus/1243010548197490696",
     ),
     InfoEntry(
         name = "phi-plugin-ill",
-        tag = "未声明许可",
-        description = "曲绘资源。",
+        tag = "上游未声明开源许可",
+        description = "曲绘资源；仓库致谢不等同于再分发授权。",
         credit = "版权归原作者与 Pigeon Games 所有",
         url = "https://github.com/Catrong/phi-plugin-ill",
     ),
     InfoEntry(
         name = "phigros-illustration",
-        tag = "未声明许可",
-        description = "部分曲目的差分曲绘。",
+        tag = "上游未声明开源许可",
+        description = "部分曲目的差分曲绘；仓库致谢不等同于再分发授权。",
         credit = "版权归原作者与 Pigeon Games 所有",
         url = "https://github.com/Shell-chen/phigros-illustration",
     ),

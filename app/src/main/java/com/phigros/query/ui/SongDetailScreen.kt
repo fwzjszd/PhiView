@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -37,13 +40,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -57,12 +65,13 @@ import com.phigros.query.data.SongDetailRepository
 import com.phigros.query.data.SongInfo
 import com.phigros.query.data.SongMeta
 import com.phigros.query.data.TagDatabase
+import java.util.Locale
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
-import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -256,9 +265,9 @@ private fun CoverViewerDialog(song: SongInfo, onDismiss: () -> Unit) {
                 text = if (pages.size > 1) {
                     val label = pages[pagerState.currentPage.coerceIn(pages.indices)].label
                     val prefix = if (label.isBlank()) "" else "$label · "
-                    "$prefix${pagerState.currentPage + 1} / ${pages.size}"
+                    "$prefix${pagerState.currentPage + 1} / ${pages.size} · 双指缩放"
                 } else {
-                    "完整曲绘"
+                    "完整曲绘 · 双指缩放，放大后拖动"
                 },
                 fontSize = 12.sp,
                 color = Color.White.copy(alpha = 0.85f),
@@ -271,18 +280,92 @@ private fun CoverViewerDialog(song: SongInfo, onDismiss: () -> Unit) {
     }
 }
 
+/** Continuous pinch zoom cap; panning is enabled only while the cover is enlarged. */
+private const val MAX_COVER_ZOOM = 32f
+
 @Composable
 private fun CoverZoomPage(page: CoverPage, name: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clipToBounds(),
+        contentAlignment = Alignment.Center,
+    ) {
         val image = page.bitmap
         if (image != null) {
-            // Full-resolution illustration scaled to fit; horizontal swipes page through variants.
+            var scale by remember(image) { mutableFloatStateOf(1f) }
+            var translation by remember(image) { mutableStateOf(Offset.Zero) }
+            var viewportSize by remember(image) { mutableStateOf(IntSize.Zero) }
+            val transformState = rememberTransformableState { centroid, zoomChange, panChange, _ ->
+                val nextScale = (scale * zoomChange).coerceIn(1f, MAX_COVER_ZOOM)
+                val appliedZoom = nextScale / scale
+                val focalX = centroid.x - viewportSize.width / 2f
+                val focalY = centroid.y - viewportSize.height / 2f
+                val fitScale = if (viewportSize.width > 0 && viewportSize.height > 0) {
+                    min(
+                        viewportSize.width.toFloat() / image.width,
+                        viewportSize.height.toFloat() / image.height,
+                    )
+                } else {
+                    0f
+                }
+                val maxX = ((image.width * fitScale * nextScale - viewportSize.width) / 2f)
+                    .coerceAtLeast(0f)
+                val maxY = ((image.height * fitScale * nextScale - viewportSize.height) / 2f)
+                    .coerceAtLeast(0f)
+                val nextTranslation = Offset(
+                    x = translation.x * appliedZoom +
+                        focalX * (1f - appliedZoom) + panChange.x,
+                    y = translation.y * appliedZoom +
+                        focalY * (1f - appliedZoom) + panChange.y,
+                )
+                scale = nextScale
+                translation = if (nextScale <= 1.001f) {
+                    Offset.Zero
+                } else {
+                    Offset(
+                        x = nextTranslation.x.coerceIn(-maxX, maxX),
+                        y = nextTranslation.y.coerceIn(-maxY, maxY),
+                    )
+                }
+            }
+
             Image(
                 bitmap = image.asImageBitmap(),
                 contentDescription = name,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onSizeChanged { viewportSize = it }
+                    .graphicsLayer {
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = translation.x
+                        translationY = translation.y
+                    }
+                    .transformable(
+                        state = transformState,
+                        // Keep horizontal page swipes available while the cover is at fit size.
+                        canPan = { scale > 1.001f },
+                    ),
                 contentScale = ContentScale.Fit,
             )
+            if (scale > 1.001f) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(12.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable {
+                            scale = 1f
+                            translation = Offset.Zero
+                        }
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Text("还原", fontSize = 12.sp, color = Color.White)
+                }
+            }
         } else {
             Text(
                 text = "正在加载大图…",

@@ -18,6 +18,7 @@
 - 根据历史云存档绘制 RKS 增长曲线
 - 基于社区标签数据生成 B30 能力雷达与单谱 RKS 分布
 - 曲目详情页新增「谱面预览」：下载官方谱面 JSON，查看判定线、音符分布与物量
+- 曲目详情页点开曲绘后，可双指连续缩放并拖动查看细节
 - 将概览页一键导出为高清长图
 - 自定义主题、字体颜色、背景图与液态玻璃参数
 
@@ -41,6 +42,7 @@
   - B30 数据分析（能力维度雷达 + 单谱 RKS 分布）
 - **长图导出**：将概览页逐屏截图并拼接为长图（最高 2 倍分辨率），保存到系统相册。
 - **曲绘加载**：从 phi-plugin-ill 镜像按可用性依次尝试，带内存 / 磁盘缓存。
+- **曲绘查看器**：点开曲绘进入全屏查看；双指连续缩放（最高 32×），放大后可拖动，支持难度差分曲绘左右切换。
 
 ### 谱面预览
 
@@ -279,11 +281,13 @@ echo "sdk.dir=/path/to/Android/sdk" > local.properties
 
 ## 开源许可
 
-本项目以 [GNU Affero General Public License v3.0](LICENSE) 发布。引用或再分发时请保留本仓库的许可与致谢信息；第三方曲绘、曲目名称等素材版权归 Pigeon Games 与原作者所有。
+PhiView 原创应用代码以 [GNU Affero General Public License v3.0（AGPL-3.0-only）](LICENSE) 发布。依赖及参考项目的许可、版权声明和资源来源见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) 与 `LICENSES/`；对应许可文本也随 Android 包放在 `app/src/main/assets/licenses/`。
+
+**该许可证不覆盖所有仓库文件。** Phigros 曲绘、头像、音符贴图、击打音效/特效和部分游戏数据属于游戏或相应创作者的内容，不因本项目开源而获得再分发许可；部分曲绘镜像仓库也未声明开源许可证。打包、托管或再分发这些文件前，必须单独确认权利并取得必要授权。Pigeon Games 于 2026-09-01 发布的[第三方项目规范](https://www.bilibili.com/opus/1243010548197490696)也明确要求第三方工具不得未经授权内置或分发受保护的游戏素材。
 
 ## 版本信息
 
-- 当前版本：`1.1.11`（versionCode 91）
+- 当前版本：`1.6.11`（versionCode 124）
 - 包名：`com.phigros.query`
 - 项目名：`PhiView`
 
