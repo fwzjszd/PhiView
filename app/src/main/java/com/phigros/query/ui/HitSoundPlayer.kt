@@ -53,12 +53,13 @@ internal class HitSoundPlayer(context: Context) {
                 .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                 .build()
                 .also { created ->
-                    if (created.state == AudioTrack.STATE_INITIALIZED) {
-                        created.write(clip.samples, 0, clip.samples.size)
-                    } else {
+                    // MODE_STATIC reports STATE_NO_STATIC_DATA until the PCM is written,
+                    // so only an uninitialized track is treated as a failure here.
+                    if (created.state == AudioTrack.STATE_UNINITIALIZED) {
                         created.release()
                         throw IllegalStateException("AudioTrack not initialized")
                     }
+                    created.write(clip.samples, 0, clip.samples.size)
                 }
         }.getOrNull()
 
