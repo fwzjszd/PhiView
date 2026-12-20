@@ -34,10 +34,13 @@ import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.TextFormat
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -91,6 +94,12 @@ fun SettingsScreen(
     val hasBackground = backgroundSelection.isNotBlank()
     val glass = liquidGlass
     var showTokenDialog by remember { mutableStateOf(false) }
+    var showCalibration by remember { mutableStateOf(false) }
+    var chartOffsetMs by remember { mutableIntStateOf(viewModel.store.chartAudioOffsetMs) }
+    val calibrationPlayer = remember(context) { HitSoundPlayer(context.applicationContext) }
+    DisposableEffect(calibrationPlayer) {
+        onDispose { calibrationPlayer.release() }
+    }
 
     SubPageScaffold(
         title = "设置",
@@ -478,6 +487,19 @@ fun SettingsScreen(
 
             item {
                 SettingRow(
+                    icon = Icons.Rounded.Tune,
+                    title = "谱面延迟校准",
+                    summary = "随节拍校准击打音与特效的延迟 · 正值=反馈延后",
+                    valueText = formatOffsetLabel(chartOffsetMs),
+                    onClick = { showCalibration = true },
+                    glass = glass,
+                    backdrop = backdrop,
+                    hasBackground = hasBackground,
+                )
+            }
+
+            item {
+                SettingRow(
                     icon = Icons.Rounded.Storage,
                     title = "缓存管理",
                     summary = "谱面、曲绘与更新包的缓存占用",
@@ -507,6 +529,40 @@ fun SettingsScreen(
     if (showTokenDialog) {
         TokenDialog(viewModel = viewModel, onDismiss = { showTokenDialog = false })
     }
+
+    if (showCalibration) {
+        Dialog(
+            onDismissRequest = { showCalibration = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.92f)
+                    .height(560.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(MiuixTheme.colorScheme.surface),
+            ) {
+                CalibrationPanel(
+                    currentOffsetMs = chartOffsetMs,
+                    chartOffsetMs = 0,
+                    soundPlayer = calibrationPlayer,
+                    onApply = { ms ->
+                        viewModel.store.chartAudioOffsetMs = ms
+                        chartOffsetMs = viewModel.store.chartAudioOffsetMs
+                        showCalibration = false
+                        showToast(context, "已应用延迟 ${formatOffsetLabel(chartOffsetMs)}")
+                    },
+                    onDismiss = { showCalibration = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+private fun formatOffsetLabel(ms: Int): String = when {
+    ms > 0 -> "+$ms ms"
+    else -> "$ms ms"
 }
 
 @Composable

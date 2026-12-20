@@ -353,7 +353,6 @@ internal fun ChartPlayer(
     var offsetMs by remember { mutableStateOf(settingsStore.chartAudioOffsetMs) }
     val offsetSec = (offsetMs + chart.offsetSec * 1000f) / 1000f
     var offsetExpanded by remember { mutableStateOf(false) }
-    var showCalibration by remember { mutableStateOf(false) }
     fun updateOffset(ms: Int) {
         offsetMs = ms.coerceIn(-SettingsStore.MAX_CHART_OFFSET_MS, SettingsStore.MAX_CHART_OFFSET_MS)
         settingsStore.chartAudioOffsetMs = offsetMs
@@ -409,8 +408,7 @@ internal fun ChartPlayer(
         }
     }
 
-    Box(modifier.fillMaxSize()) {
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
         // The preview surface itself is exactly the selected aspect ratio, so
         // there is no dead band above or below it: the canvas *is* the visible
         // play field. If the ratio would need more height than the column has
@@ -483,10 +481,6 @@ internal fun ChartPlayer(
             expanded = offsetExpanded,
             onToggle = { offsetExpanded = !offsetExpanded },
             onOffsetChange = { updateOffset(it) },
-            onCalibrate = {
-                playing = false
-                showCalibration = true
-            },
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -545,22 +539,6 @@ internal fun ChartPlayer(
             fontSize = 10.sp,
             color = secondary.copy(alpha = 0.8f),
         )
-    }
-    if (showCalibration) {
-        CalibrationPanel(
-            currentOffsetMs = offsetMs,
-            chartOffsetMs = (chart.offsetSec * 1000f).roundToInt(),
-            soundPlayer = soundPlayer,
-            onApply = { ms ->
-                updateOffset(ms)
-                showCalibration = false
-            },
-            onDismiss = { showCalibration = false },
-            modifier = Modifier
-                .matchParentSize()
-                .background(ChartBackground),
-        )
-    }
     }
 }
 
@@ -662,10 +640,11 @@ private fun formatOffsetMs(ms: Int): String = when {
 }
 
 /**
- * The "延迟调整" control: a header chip showing the effective value, an inline
- * calibrate button, and — when expanded — a ±500 ms slider with fine −/+ steps
- * and a reset button. [chartOffsetMs] is the chart's own root offset, folded in
- * for display only (the slider edits the user's global [offsetMs]).
+ * The "延迟调整" control: a header chip showing the effective value and — when
+ * expanded — a ±500 ms slider with fine −/+ steps and a reset button. Automatic
+ * calibration lives on the Settings page. [chartOffsetMs] is the chart's own
+ * root offset, folded in for display only (the slider edits the user's global
+ * [offsetMs]).
  */
 @Composable
 private fun OffsetSelector(
@@ -674,7 +653,6 @@ private fun OffsetSelector(
     expanded: Boolean,
     onToggle: () -> Unit,
     onOffsetChange: (Int) -> Unit,
-    onCalibrate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val onSurface = MiuixTheme.colorScheme.onSurface
@@ -705,16 +683,11 @@ private fun OffsetSelector(
                 )
             }
             Spacer(Modifier.weight(1f))
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(StateAccent.copy(alpha = 0.18f))
-                    .clickable(onClick = onCalibrate)
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(text = "校准", fontSize = 10.sp, color = StateAccent)
-            }
+            Text(
+                text = "自动校准在设置页",
+                fontSize = 9.sp,
+                color = secondary,
+            )
             Spacer(Modifier.width(8.dp))
             Text(text = if (expanded) "收起 ▲" else "展开 ▼", fontSize = 10.sp, color = secondary)
         }
@@ -785,7 +758,7 @@ private const val CALIB_TOLERANCE_MS = 260f
  * are discarded and simply do not count toward the four samples.
  */
 @Composable
-private fun CalibrationPanel(
+internal fun CalibrationPanel(
     currentOffsetMs: Int,
     chartOffsetMs: Int,
     soundPlayer: HitSoundPlayer,
