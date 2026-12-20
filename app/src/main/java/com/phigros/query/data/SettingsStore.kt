@@ -115,6 +115,20 @@ class SettingsStore(context: Context) {
             prefs.edit().putString(KEY_IGNORED_UPDATE, value).apply()
         }
 
+    /**
+     * Chart-player timing offset in milliseconds (Rizline-style): positive
+     * delays the simulated hit feedback behind the falling notes, negative
+     * advances it. Range ±[MAX_CHART_OFFSET_MS], clamped on write.
+     */
+    var chartAudioOffsetMs: Int
+        get() = prefs.getInt(KEY_CHART_AUDIO_OFFSET_MS, 0)
+            .coerceIn(-MAX_CHART_OFFSET_MS, MAX_CHART_OFFSET_MS)
+        set(value) {
+            prefs.edit()
+                .putInt(KEY_CHART_AUDIO_OFFSET_MS, value.coerceIn(-MAX_CHART_OFFSET_MS, MAX_CHART_OFFSET_MS))
+                .apply()
+        }
+
     /** Tuning values for one glass group (thumb / track / button). */
     fun glassSpecOf(group: String): String = prefs.getString("glass_spec_$group", "").orEmpty()
 
@@ -145,6 +159,8 @@ class SettingsStore(context: Context) {
         private const val KEY_AGREEMENT = "agreement_accepted"
         private const val KEY_RKS_HISTORY = "rks_history"
         private const val KEY_IGNORED_UPDATE = "ignored_update_tag"
+        private const val KEY_CHART_AUDIO_OFFSET_MS = "chart_audio_offset_ms"
+        const val MAX_CHART_OFFSET_MS = 500
         private const val MAX_RKS_POINTS = 500
     }
 }

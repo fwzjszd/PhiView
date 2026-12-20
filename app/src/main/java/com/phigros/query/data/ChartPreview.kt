@@ -23,6 +23,12 @@ class ChartPreview(
     val lines: List<PreviewLine>,
     /** Noise fields (Phigros 4.0.0 `blockAreaList`), empty for older charts. */
     val blockAreas: List<PreviewBlockArea> = emptyList(),
+    /**
+     * Chart-level timing offset from the JSON root `offset` field, in seconds.
+     * Positive means the chart runs ahead of the music. Folded into the
+     * player's hit-feedback shift so each chart keeps its own base timing.
+     */
+    val offsetSec: Float = 0f,
 )
 
 /** Note types, same values the game uses in `notesAbove` / `notesBelow`. */
@@ -275,6 +281,9 @@ object ChartPreviewParser {
             noteCount = if (noteCount > 0) noteCount else root.optInt("numOfNotes", 0),
             lines = lines,
             blockAreas = parseBlockAreas(root.optJSONArray("blockAreaList")),
+            offsetSec = root.optDouble("offset", 0.0).let {
+                if (it.isFinite()) it.toFloat() else 0f
+            },
         )
     }
 

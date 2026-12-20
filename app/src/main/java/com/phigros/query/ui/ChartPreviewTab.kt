@@ -35,6 +35,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -77,6 +80,7 @@ import com.phigros.query.data.PreviewBlockArea
 import com.phigros.query.data.PreviewLine
 import com.phigros.query.data.PreviewNote
 import com.phigros.query.data.ScoreRecord
+import com.phigros.query.data.SettingsStore
 import com.phigros.query.data.SongInfo
 import kotlinx.coroutines.isActive
 import java.util.Locale
@@ -342,13 +346,27 @@ internal fun ChartPlayer(
     // preview time. Off by default.
     var highlightNearest by remember(chart) { mutableStateOf(false) }
 
+    // Hit-feedback timing offset: positive delays the simulation (sound + hit
+    // effect) behind the falling notes, negative advances it. The chart's own
+    // root `offset` is folded in so every chart keeps its base timing.
+    val settingsStore = remember(context) { SettingsStore(context.applicationContext) }
+    var offsetMs by remember { mutableStateOf(settingsStore.chartAudioOffsetMs) }
+    val offsetSec = (offsetMs + chart.offsetSec * 1000f) / 1000f
+    var offsetExpanded by remember { mutableStateOf(false) }
+    var showCalibration by remember { mutableStateOf(false) }
+    fun updateOffset(ms: Int) {
+        offsetMs = ms.coerceIn(-SettingsStore.MAX_CHART_OFFSET_MS, SettingsStore.MAX_CHART_OFFSET_MS)
+        settingsStore.chartAudioOffsetMs = offsetMs
+    }
+
     // Triggers the hit sounds for notes whose hit time falls in (fromTime, toTime].
     // Long jumps (seeks) are ignored so scrubbing never bursts the sound pool.
-    val triggerHits: (Float, Float) -> Unit = remember(hitPoints, soundPlayer) {
+    // [offsetSec] shifts the feedback window against the (unshifted) picture.
+    val triggerHits: (Float, Float) -> Unit = remember(hitPoints, soundPlayer, offsetSec) {
         { fromTime, toTime ->
             if (toTime > fromTime && toTime - fromTime <= MAX_HIT_TRIGGER_SECONDS) {
-                val start = upperBound(hitPoints, fromTime)
-                val end = upperBound(hitPoints, toTime)
+                val start = upperBound(hitPoints, fromTime - offsetSec)
+                val end = upperBound(hitPoints, toTime - offsetSec)
                 if (end > start) {
                     var taps = 0
                     var drags = 0
@@ -371,7 +389,7 @@ internal fun ChartPlayer(
     // Playback: advance the preview clock with the frame callback so the
     // scrolling matches real time; when simulated clicks are enabled the same
     // clock fires the hit sounds and paints the hit animation.
-    LaunchedEffect(playing, chart) {
+    LaunchedEffect(playing, chart, triggerHits, simulateClicks) {
         if (!playing) return@LaunchedEffect
         var last = 0L
         while (isActive) {
@@ -391,7 +409,8 @@ internal fun ChartPlayer(
         }
     }
 
-    Column(modifier.fillMaxSize()) {
+    Box(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         // The preview surface itself is exactly the selected aspect ratio, so
         // there is no dead band above or below it: the canvas *is* the visible
         // play field. If the ratio would need more height than the column has
@@ -429,6 +448,7 @@ internal fun ChartPlayer(
                         hitPoints = hitPoints,
                         hitFxLookback = hitFxLookback,
                         highlightNearest = highlightNearest,
+                        hitFxOffsetSec = offsetSec,
                     )
                 }
             }
@@ -455,6 +475,18 @@ internal fun ChartPlayer(
         NearestHighlightButton(
             enabled = highlightNearest,
             onToggle = { highlightNearest = !highlightNearest },
+        )
+        Spacer(Modifier.height(6.dp))
+        OffsetSelector(
+            offsetMs = offsetMs,
+            chartOffsetMs = (chart.offsetSec * 1000f).roundToInt(),
+            expanded = offsetExpanded,
+            onToggle = { offsetExpanded = !offsetExpanded },
+            onOffsetChange = { updateOffset(it) },
+            onCalibrate = {
+                playing = false
+                showCalibration = true
+            },
         )
         Spacer(Modifier.height(6.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -513,6 +545,22 @@ internal fun ChartPlayer(
             fontSize = 10.sp,
             color = secondary.copy(alpha = 0.8f),
         )
+    }
+    if (showCalibration) {
+        CalibrationPanel(
+            currentOffsetMs = offsetMs,
+            chartOffsetMs = (chart.offsetSec * 1000f).roundToInt(),
+            soundPlayer = soundPlayer,
+            onApply = { ms ->
+                updateOffset(ms)
+                showCalibration = false
+            },
+            onDismiss = { showCalibration = false },
+            modifier = Modifier
+                .matchParentSize()
+                .background(ChartBackground),
+        )
+    }
     }
 }
 
@@ -591,6 +639,317 @@ private fun NearestHighlightButton(
             fontWeight = if (enabled) FontWeight.SemiBold else FontWeight.Normal,
             color = if (enabled) Color.White else onSurface.copy(alpha = 0.55f),
         )
+    }
+}
+
+/** Rizline-style non-uniform offset step: ±100 → 1ms, ±200 → 2ms, else 5ms. */
+private fun offsetStep(ms: Int): Int = when (kotlin.math.abs(ms)) {
+    in 0..100 -> 1
+    in 101..200 -> 2
+    else -> 5
+}
+
+/** Snap an arbitrary slider value (ms) onto the non-uniform step grid. */
+private fun snapOffset(ms: Float): Int {
+    val clamped = ms.roundToInt().coerceIn(-SettingsStore.MAX_CHART_OFFSET_MS, SettingsStore.MAX_CHART_OFFSET_MS)
+    val step = offsetStep(clamped)
+    return (clamped / step) * step
+}
+
+private fun formatOffsetMs(ms: Int): String = when {
+    ms > 0 -> "+$ms ms"
+    else -> "$ms ms"
+}
+
+/**
+ * The "延迟调整" control: a header chip showing the effective value, an inline
+ * calibrate button, and — when expanded — a ±500 ms slider with fine −/+ steps
+ * and a reset button. [chartOffsetMs] is the chart's own root offset, folded in
+ * for display only (the slider edits the user's global [offsetMs]).
+ */
+@Composable
+private fun OffsetSelector(
+    offsetMs: Int,
+    chartOffsetMs: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onOffsetChange: (Int) -> Unit,
+    onCalibrate: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    val effective = offsetMs + chartOffsetMs
+    Column(modifier.fillMaxWidth()) {
+        Row(modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "延迟调整", fontSize = 12.sp, color = onSurface)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = formatOffsetMs(effective),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = StateAccent,
+            )
+            if (chartOffsetMs != 0) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "(含谱面 ${formatOffsetMs(chartOffsetMs)})",
+                    fontSize = 9.sp,
+                    color = secondary,
+                )
+            }
+            Spacer(Modifier.weight(1f))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(StateAccent.copy(alpha = 0.18f))
+                    .clickable(onClick = onCalibrate)
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(text = "校准", fontSize = 10.sp, color = StateAccent)
+            }
+            Spacer(Modifier.width(8.dp))
+            Text(text = if (expanded) "收起 ▲" else "展开 ▼", fontSize = 10.sp, color = secondary)
+        }
+        if (expanded) {
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(text = "-${SettingsStore.MAX_CHART_OFFSET_MS}", fontSize = 10.sp, color = secondary)
+                Slider(
+                    value = offsetMs.toFloat(),
+                    onValueChange = { onOffsetChange(snapOffset(it)) },
+                    valueRange = -SettingsStore.MAX_CHART_OFFSET_MS.toFloat()..SettingsStore.MAX_CHART_OFFSET_MS.toFloat(),
+                    modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+                    colors = SliderDefaults.colors(
+                        thumbColor = StateAccent,
+                        activeTrackColor = StateAccent,
+                        inactiveTrackColor = onSurface.copy(alpha = 0.16f),
+                    ),
+                )
+                Text(text = "+${SettingsStore.MAX_CHART_OFFSET_MS}", fontSize = 10.sp, color = secondary)
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val step = offsetStep(offsetMs)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+                        .clickable { onOffsetChange((offsetMs - step).coerceIn(-SettingsStore.MAX_CHART_OFFSET_MS, SettingsStore.MAX_CHART_OFFSET_MS)) }
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(text = "-$step", fontSize = 11.sp, color = onSurface) }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+                        .clickable { onOffsetChange((offsetMs + step).coerceIn(-SettingsStore.MAX_CHART_OFFSET_MS, SettingsStore.MAX_CHART_OFFSET_MS)) }
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(text = "+$step", fontSize = 11.sp, color = onSurface) }
+                Spacer(Modifier.width(8.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+                        .clickable { onOffsetChange(0) }
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(text = "归零", fontSize = 11.sp, color = onSurface) }
+                Spacer(Modifier.weight(1f))
+                Text(text = "正值=反馈延后", fontSize = 9.sp, color = secondary)
+            }
+        }
+    }
+}
+
+private const val CALIB_BPM = 120f
+private const val CALIB_BEAT_NS = 60_000_000_000L / CALIB_BPM.toLong() // 500 ms
+private const val CALIB_SAMPLE_COUNT = 4
+/** Ignore taps farther than one beat from the accent (likely a miss / wrong beat). */
+private const val CALIB_TOLERANCE_MS = 260f
+
+/**
+ * Rizline-style "随节拍校准": a 120 BPM 4/4 metronome clicks via the official
+ * sound; the player taps on the 3rd beat of each bar four times. Each tap's
+ * signed deviation (tap time − ideal beat time) is collected, and the snapped
+ * average becomes the suggested offset. Misses (taps too far from the accent)
+ * are discarded and simply do not count toward the four samples.
+ */
+@Composable
+private fun CalibrationPanel(
+    currentOffsetMs: Int,
+    chartOffsetMs: Int,
+    soundPlayer: HitSoundPlayer,
+    onApply: (Int) -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val onSurface = MiuixTheme.colorScheme.onSurface
+    val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
+    var running by remember { mutableIntStateOf(0) } // 0 idle, 1 running, 2 done
+    val samples = remember { mutableStateListOf<Float>() }
+    var lastBeatIndex by remember { mutableIntStateOf(-1) }
+    var lastAccentNanos by remember { mutableLongStateOf(0L) }
+    var accentPending by remember { mutableStateOf(false) }
+    var suggestion by remember { mutableIntStateOf(0) }
+
+    // Metronome: fires a click on every beat; the 3rd beat of a bar (index 2
+    // within a 4/4 bar) is the accent the player should tap on. Frame timing is
+    // derived from Choreographer's monotonic clock so audio and tap share a base.
+    LaunchedEffect(running) {
+        if (running != 1) return@LaunchedEffect
+        samples.clear()
+        lastBeatIndex = -1
+        accentPending = false
+        var lastFrame = 0L
+        var startFrame = 0L
+        while (isActive && running == 1) {
+            withFrameNanos { frame ->
+                if (startFrame == 0L) startFrame = frame
+                if (lastFrame != 0L) {
+                    val beatIndex = ((frame - startFrame) / CALIB_BEAT_NS).toInt()
+                    if (beatIndex > lastBeatIndex) {
+                        // Play one click per crossed beat (guard against a long
+                        // stall dumping many clicks in a single frame).
+                        val from = maxOf(lastBeatIndex + 1, beatIndex - 1)
+                        for (beat in from..beatIndex) {
+                            val accent = beat % 4 == 2
+                            soundPlayer.play(if (accent) NoteType.FLICK else NoteType.TAP)
+                            if (accent) {
+                                lastAccentNanos = startFrame + beat * CALIB_BEAT_NS
+                                accentPending = true
+                            }
+                        }
+                        lastBeatIndex = beatIndex
+                    }
+                }
+                lastFrame = frame
+            }
+        }
+    }
+
+    fun onTap() {
+        if (running != 1) return
+        if (!accentPending) return // only one tap counts per accent beat
+        val now = System.nanoTime()
+        val deviationMs = (now - lastAccentNanos) / 1_000_000f
+        if (kotlin.math.abs(deviationMs) > CALIB_TOLERANCE_MS) return // miss; skip this accent
+        accentPending = false
+        samples.add(deviationMs)
+        if (samples.size >= CALIB_SAMPLE_COUNT) {
+            val average = samples.sum() / samples.size
+            suggestion = snapOffset(average)
+            running = 2
+        }
+    }
+
+    Column(
+        modifier = modifier.padding(20.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Text(text = "随节拍校准", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = onSurface)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "以 120 BPM 播放四拍循环。听到重音（每小节第 3 拍）时点击屏幕，共采样 4 次。偏离过大的点击会被忽略。",
+            fontSize = 12.sp,
+            color = secondary,
+            textAlign = TextAlign.Center,
+        )
+        Spacer(Modifier.height(18.dp))
+
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(150.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(StateAccent.copy(alpha = if (running == 1) 0.32f else 0.14f))
+                .clickable(onClick = {
+                    when (running) {
+                        0 -> running = 1
+                        1 -> onTap()
+                        2 -> { //重新开始
+                            samples.clear()
+                            running = 1
+                        }
+                    }
+                }),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = when (running) {
+                    0 -> "点击开始"
+                    1 -> "听到重音时点击\n已采样 ${samples.size} / $CALIB_SAMPLE_COUNT"
+                    else -> "校准完成"
+                },
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = onSurface,
+                textAlign = TextAlign.Center,
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        if (samples.isNotEmpty()) {
+            Text(
+                text = "采样：" + samples.joinToString("  ") { formatOffsetMs(it.roundToInt()) },
+                fontSize = 11.sp,
+                color = secondary,
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+        if (running == 2) {
+            Text(
+                text = "建议偏移 ${formatOffsetMs(suggestion)}" +
+                    if (chartOffsetMs != 0) "（谱面另含 ${formatOffsetMs(chartOffsetMs)}）" else "",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = StateAccent,
+            )
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StateAccent)
+                        .clickable { onApply(suggestion) }
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(text = "应用", fontSize = 13.sp, color = Color.White, fontWeight = FontWeight.SemiBold) }
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+                        .clickable { samples.clear(); running = 1 }
+                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text(text = "重来", fontSize = 13.sp, color = onSurface) }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "当前偏移 ${formatOffsetMs(currentOffsetMs + chartOffsetMs)}",
+            fontSize = 11.sp,
+            color = secondary,
+        )
+        Spacer(Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 22.dp, vertical = 9.dp),
+            contentAlignment = Alignment.Center,
+        ) { Text(text = "返回", fontSize = 12.sp, color = onSurface) }
     }
 }
 
@@ -991,6 +1350,7 @@ private fun DrawScope.drawChart(
     hitPoints: List<HitPoint> = emptyList(),
     hitFxLookback: Float = HIT_FX_DURATION,
     highlightNearest: Boolean = false,
+    hitFxOffsetSec: Float = 0f,
 ) {
     val width = size.width
     val height = size.height
@@ -1098,7 +1458,17 @@ private fun DrawScope.drawChart(
             }
         }
         if (simulateClicks) {
-            drawHitEffects(hitPoints, time, field, scaleX, noteWidth, textures.hitFx, hitFxLookback)
+            // The falling picture stays on [time]; only the impact feedback
+            // (animation) is shifted by the timing offset.
+            drawHitEffects(
+                points = hitPoints,
+                time = time - hitFxOffsetSec,
+                field = field,
+                scaleX = scaleX,
+                noteWidth = noteWidth,
+                frames = textures.hitFx,
+                lookback = hitFxLookback,
+            )
         }
         }
     }
