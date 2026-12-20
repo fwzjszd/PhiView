@@ -39,6 +39,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.runtime.Composable
@@ -69,7 +70,11 @@ import androidx.compose.ui.window.DialogProperties
 import com.kyant.backdrop.Backdrop
 import com.phigros.query.AppViewModel
 import com.phigros.query.data.CoverRepository
+import com.phigros.query.data.SmartQuery
+import com.phigros.query.data.SmartSearch
+import com.phigros.query.data.SmartSong
 import com.phigros.query.data.SongDatabase
+import com.phigros.query.data.SongDetailRepository
 import com.phigros.query.data.SongInfo
 import com.phigros.query.data.SpSong
 import com.phigros.query.data.SpSongDatabase
@@ -111,6 +116,7 @@ fun SearchScreen(
 
     var query by remember { mutableStateOf("") }
     var rankFilter by remember { mutableStateOf<String?>(null) }
+    var smartMode by remember { mutableStateOf(false) }
     var expanded by remember { mutableStateOf(false) }
     var detailSong by remember { mutableStateOf<SongInfo?>(null) }
     var detailSp by remember { mutableStateOf<SpSong?>(null) }
@@ -139,6 +145,28 @@ fun SearchScreen(
         if (refreshed) {
             value = withContext(Dispatchers.IO) { database.allSongs() }
         }
+    }
+
+    // Smart-search enrich index (BPM / duration / note counts / tags). Built
+    // once off the main thread; re-built if the song list is refreshed.
+    val smartIndex by produceState<List<SmartSong>>(initialValue = emptyList(), songs, tagDefs) {
+        if (songs.isEmpty()) return@produceState
+        value = withContext(Dispatchers.IO) {
+            val details = SongDetailRepository.get(context)
+            details.ensureLoaded()
+            val tagDbForIndex = TagDatabase(context.applicationContext)
+            SmartSearch.buildIndex(songs, details, tagDbForIndex)
+        }
+    }
+    val parsedQuery = remember(smartMode, query, tagDefs) {
+        if (smartMode && query.isNotBlank()) {
+            SmartSearch.parse(query, tagDefs.values.map { it.name })
+        } else {
+            SmartQuery()
+        }
+    }
+    val smartResults = remember(smartIndex, parsedQuery) {
+        if (smartMode && query.isNotBlank()) SmartSearch.execute(smartIndex, parsedQuery) else emptyList()
     }
 
     // Special / April Fools songs are standalone entries, never merged into the
@@ -175,30 +203,38 @@ fun SearchScreen(
         }
     }
 
-    val filtered = remember(songs, query, rankFilter, tagSongIds, legacySongIds) {
-        songs.asSequence()
-            .filter {
-                when (rankFilter) {
-                    null -> true
-                    "LEGACY" -> it.id.removeSuffix(".0") in legacySongIds
-                    else -> it.difficulties.containsKey(rankFilter)
+    val smartActive = smartMode && query.isNotBlank() && parsedQuery.hasStructure
+    val filtered = remember(
+        songs, query, rankFilter, tagSongIds, legacySongIds,
+        smartMode, smartActive, smartResults,
+    ) {
+        if (smartActive) {
+            smartResults.map { it.info }
+        } else {
+            songs.asSequence()
+                .filter {
+                    when (rankFilter) {
+                        null -> true
+                        "LEGACY" -> it.id.removeSuffix(".0") in legacySongIds
+                        else -> it.difficulties.containsKey(rankFilter)
+                    }
                 }
-            }
-            .filter { tagSongIds == null || it.id.removeSuffix(".0") in tagSongIds }
-            .filter {
-                query.isBlank() ||
-                    it.name.contains(query, ignoreCase = true) ||
-                    it.composer.contains(query, ignoreCase = true) ||
-                    it.id.contains(query, ignoreCase = true)
-            }
-            .sortedBy { it.name.lowercase(Locale.ROOT) }
-            .toList()
+                .filter { tagSongIds == null || it.id.removeSuffix(".0") in tagSongIds }
+                .filter {
+                    query.isBlank() ||
+                        it.name.contains(query, ignoreCase = true) ||
+                        it.composer.contains(query, ignoreCase = true) ||
+                        it.id.contains(query, ignoreCase = true)
+                }
+                .sortedBy { it.name.lowercase(Locale.ROOT) }
+                .toList()
+        }
     }
 
     // SP songs have no constants or community tags, so they only show in the
     // unfiltered (or text-only) search.
-    val spFiltered = remember(spSongs, query, rankFilter, selectedTags) {
-        if (rankFilter != null || selectedTags.isNotEmpty()) {
+    val spFiltered = remember(spSongs, query, rankFilter, selectedTags, smartActive) {
+        if (rankFilter != null || selectedTags.isNotEmpty() || smartActive) {
             emptyList()
         } else {
             spSongs.filter {
@@ -255,12 +291,32 @@ fun SearchScreen(
                         tint = onSurface,
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(if (smartMode) StateAccent else onSurface.copy(alpha = 0.06f))
+                        .clickable {
+                            smartMode = !smartMode
+                            query = ""
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = if (smartMode) "关闭智能搜索" else "开启智能搜索",
+                        tint = if (smartMode) Color.White else onSurface.copy(alpha = 0.75f),
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
                 SearchPill(
                     query = query,
                     onQueryChange = { query = it },
                     expanded = expanded,
                     focusRequester = focusRequester,
                     onClear = { query = "" },
+                    hint = if (smartMode) "试试：bpm最接近138" else "搜索曲目或曲师",
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 12.dp),
@@ -299,10 +355,36 @@ fun SearchScreen(
                 )
                 Spacer(Modifier.weight(1f))
                 Text(
-                    text = "点击查看谱面详情",
+                    text = if (smartActive) "智能搜索 · 按匹配度排序" else "点击查看谱面详情",
                     fontSize = 11.sp,
-                    color = secondary.copy(alpha = 0.8f),
+                    color = StateAccent,
                 )
+            }
+
+            if (smartActive && parsedQuery.explanation.isNotBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(StateAccent.copy(alpha = 0.12f))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = StateAccent,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        text = "我理解为：${parsedQuery.explanation}",
+                        fontSize = 11.sp,
+                        color = onSurface,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
             }
 
             when {
@@ -310,9 +392,13 @@ fun SearchScreen(
                     title = "正在载入曲目…",
                     subtitle = "首次打开需要加载本地曲目表。",
                 )
+                smartMode && query.isNotBlank() && !parsedQuery.hasStructure -> SearchEmptyState(
+                    title = "试试这样问",
+                    subtitle = "bpm最接近138 / 定数13以上的IN / 时长超过3分钟 / 曲师是Frums",
+                )
                 filtered.isEmpty() && spFiltered.isEmpty() -> SearchEmptyState(
                     title = "没有找到匹配的曲目",
-                    subtitle = "换个关键词或难度筛选试试。",
+                    subtitle = if (smartActive) "换个说法或放宽条件试试。" else "换个关键词或难度筛选试试。",
                 )
                 else -> LazyColumn(
                     state = listState,
@@ -505,6 +591,7 @@ private fun SearchPill(
     expanded: Boolean,
     focusRequester: FocusRequester,
     onClear: () -> Unit,
+    hint: String = "搜索曲目或曲师",
     modifier: Modifier = Modifier,
 ) {
     val surface = MiuixTheme.colorScheme.surface
@@ -548,7 +635,7 @@ private fun SearchPill(
                         Box {
                             if (query.isEmpty()) {
                                 Text(
-                                    text = "搜索曲目或曲师",
+                                    text = hint,
                                     fontSize = 15.sp,
                                     color = secondary.copy(alpha = 0.8f),
                                 )
