@@ -752,8 +752,10 @@ private const val CALIB_SAMPLE_COUNT = 4
 private const val CALIB_TOLERANCE_MS = 250f
 /** How long a falling calibration note is visible before reaching the line. */
 private const val CALIB_APPROACH_SEC = 1.5f
-/** Beats per calibration bar; a note on beat index 2 (the 3rd) is an accent. */
+/** Beats per calibration bar (4/4). */
 private const val CALIB_BEATS_PER_BAR = 4
+/** The last beat of a bar (index 3, the 4th note) is the judging/accent beat. */
+private const val CALIB_ACCENT_BEAT = 3
 /** White tap marker lifetime, in nanoseconds. */
 private const val CALIB_MARKER_NS = 600_000_000L
 /** A fading white marker left on the judge line by a tap. */
@@ -815,7 +817,7 @@ internal fun CalibrationPanel(
                     val from = maxOf(lastBeat + 1, beat - 1)
                     for (b in from..beat) {
                         // Every beat clicks; accents use a brighter crystal sound.
-                        soundPlayer.play(if (b % CALIB_BEATS_PER_BAR == 2) NoteType.FLICK else NoteType.TAP)
+                        soundPlayer.play(if (b % CALIB_BEATS_PER_BAR == CALIB_ACCENT_BEAT) NoteType.FLICK else NoteType.TAP)
                     }
                     lastBeat = beat
                 }
@@ -863,7 +865,7 @@ internal fun CalibrationPanel(
                         // same nanoTime base as the beat clock.
                         val tapNanos = System.nanoTime() - startNanos
                         val nearestBeat = (tapNanos + CALIB_BEAT_NS / 2) / CALIB_BEAT_NS
-                        if (nearestBeat % CALIB_BEATS_PER_BAR.toLong() != 2L || nearestBeat.toInt() in tappedAccents) return@detectTapGestures
+                        if (nearestBeat % CALIB_BEATS_PER_BAR.toLong() != CALIB_ACCENT_BEAT.toLong() || nearestBeat.toInt() in tappedAccents) return@detectTapGestures
                         tappedAccents.add(nearestBeat.toInt())
                         val deviationMs = (tapNanos - nearestBeat * CALIB_BEAT_NS) / 1_000_000f
                         markers.add(CalibMarker(offset.x / size.width.coerceAtLeast(1), System.nanoTime()))
@@ -891,7 +893,7 @@ internal fun CalibrationPanel(
                     val age = nowNanos - hitNanos // >0 = already passed the line
                     val y = lineY + age.toFloat() / approachNanos * lineY
                     if (y < -noteH || y > size.height + noteH) continue
-                    val accent = b % CALIB_BEATS_PER_BAR == 2
+                    val accent = b % CALIB_BEATS_PER_BAR == CALIB_ACCENT_BEAT
                     // Alternating x lanes, deterministic.
                     val lane = ((b % 4) + 4) % 4
                     val x = size.width * (0.2f + 0.2f * lane)
