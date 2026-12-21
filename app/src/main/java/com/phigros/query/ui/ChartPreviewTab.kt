@@ -6,6 +6,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -747,15 +748,27 @@ private fun OffsetSelector(
 private const val CALIB_BPM = 120f
 private const val CALIB_BEAT_NS = 60_000_000_000L / CALIB_BPM.toLong() // 500 ms
 private const val CALIB_SAMPLE_COUNT = 4
-/** Ignore taps farther than one beat from the accent (likely a miss / wrong beat). */
-private const val CALIB_TOLERANCE_MS = 260f
+/** Ignore taps farther than half a beat from the note (likely a miss / wrong beat). */
+private const val CALIB_TOLERANCE_MS = 250f
+/** How long a falling calibration note is visible before reaching the line. */
+private const val CALIB_APPROACH_SEC = 1.5f
+/** Beats per calibration bar; a note on beat index 2 (the 3rd) is an accent. */
+private const val CALIB_BEATS_PER_BAR = 4
+/** White tap marker lifetime, in nanoseconds. */
+private const val CALIB_MARKER_NS = 600_000_000L
+/** A fading white marker left on the judge line by a tap. */
+private data class CalibMarker(val xRatio: Float, val bornNano: Long)
 
 /**
- * Rizline-style "随节拍校准": a 120 BPM 4/4 metronome clicks via the official
- * sound; the player taps on the 3rd beat of each bar four times. Each tap's
- * signed deviation (tap time − ideal beat time) is collected, and the snapped
- * average becomes the suggested offset. Misses (taps too far from the accent)
- * are discarded and simply do not count toward the four samples.
+ * 参照 Phigros「谱面延时」官方界面的随节拍校准：
+ * 黄色判定线 + note 从上方落下 + 落线时播放击打音；玩家跟着节拍，在 note
+ * 落到判定线的瞬间点击，可在判定线上留下白色标记（与官方白线一致）。
+ * 采集每次「重音 note」点击相对其落线时刻的偏差，取平均后吸附到步进网格。
+ *
+ * 关键：节拍音、note 落线与点击偏差都基于同一个 System.nanoTime() 单调时钟
+ * （在第一个 frame 里把 Choreographer 时钟锚定到 nanoTime），因此采样值包含
+ * 设备的音频输出延迟 + 触控延迟——这正是延迟补偿要测的量。玩家跟连续节拍
+ * 预判点击（而非对单声做刺激-反应），可压低人为反应时间的影响。
  */
 @Composable
 internal fun CalibrationPanel(
@@ -770,60 +783,53 @@ internal fun CalibrationPanel(
     val secondary = MiuixTheme.colorScheme.onSurfaceVariantSummary
     var running by remember { mutableIntStateOf(0) } // 0 idle, 1 running, 2 done
     val samples = remember { mutableStateListOf<Float>() }
-    var lastBeatIndex by remember { mutableIntStateOf(-1) }
-    var lastAccentNanos by remember { mutableLongStateOf(0L) }
-    var accentPending by remember { mutableStateOf(false) }
     var suggestion by remember { mutableIntStateOf(0) }
 
-    // Metronome: fires a click on every beat; the 3rd beat of a bar (index 2
-    // within a 4/4 bar) is the accent the player should tap on. Frame timing is
-    // derived from Choreographer's monotonic clock so audio and tap share a base.
+    // Live preview clock (nanoseconds) drives the falling notes; updated each frame.
+    // Uses System.nanoTime() so taps and note timing share one monotonic base.
+    var nowNanos by remember { mutableLongStateOf(0L) }
+    // One tap per accent beat: track which accent beats have already been used.
+    val tappedAccents = remember { mutableStateListOf<Int>() }
+    // White marker lines the player's taps leave on the judge line: (xRatio, bornNano).
+    val markers = remember { mutableStateListOf<CalibMarker>() }
+
+    // Metronome + note-fall clock. Both the beat instants (when notes hit the
+    // line and the click sound fires) and the player's taps use System.nanoTime()
+    // as a single monotonic base, so the measured deviation reflects device
+    // audio-output + touch latency rather than a clock-offset artifact.
+    var startNanos by remember { mutableLongStateOf(0L) }
     LaunchedEffect(running) {
         if (running != 1) return@LaunchedEffect
         samples.clear()
-        lastBeatIndex = -1
-        accentPending = false
-        var lastFrame = 0L
-        var startFrame = 0L
+        tappedAccents.clear()
+        markers.clear()
+        startNanos = 0L
+        var lastBeat = -1
         while (isActive && running == 1) {
-            withFrameNanos { frame ->
-                if (startFrame == 0L) startFrame = frame
-                if (lastFrame != 0L) {
-                    val beatIndex = ((frame - startFrame) / CALIB_BEAT_NS).toInt()
-                    if (beatIndex > lastBeatIndex) {
-                        // Play one click per crossed beat (guard against a long
-                        // stall dumping many clicks in a single frame).
-                        val from = maxOf(lastBeatIndex + 1, beatIndex - 1)
-                        for (beat in from..beatIndex) {
-                            val accent = beat % 4 == 2
-                            soundPlayer.play(if (accent) NoteType.FLICK else NoteType.TAP)
-                            if (accent) {
-                                lastAccentNanos = startFrame + beat * CALIB_BEAT_NS
-                                accentPending = true
-                            }
-                        }
-                        lastBeatIndex = beatIndex
+            withFrameNanos { _ ->
+                val now = System.nanoTime()
+                if (startNanos == 0L) startNanos = now
+                nowNanos = now - startNanos
+                val beat = (nowNanos / CALIB_BEAT_NS).toInt()
+                if (beat > lastBeat) {
+                    val from = maxOf(lastBeat + 1, beat - 1)
+                    for (b in from..beat) {
+                        // Every beat clicks; accents use a brighter crystal sound.
+                        soundPlayer.play(if (b % CALIB_BEATS_PER_BAR == 2) NoteType.FLICK else NoteType.TAP)
                     }
+                    lastBeat = beat
                 }
-                lastFrame = frame
+                // Drop expired white markers.
+                val cutoff = now - CALIB_MARKER_NS
+                while (markers.isNotEmpty() && markers[0].bornNano < cutoff) {
+                    markers.removeAt(0)
+                }
             }
         }
     }
 
-    fun onTap() {
-        if (running != 1) return
-        if (!accentPending) return // only one tap counts per accent beat
-        val now = System.nanoTime()
-        val deviationMs = (now - lastAccentNanos) / 1_000_000f
-        if (kotlin.math.abs(deviationMs) > CALIB_TOLERANCE_MS) return // miss; skip this accent
-        accentPending = false
-        samples.add(deviationMs)
-        if (samples.size >= CALIB_SAMPLE_COUNT) {
-            val average = samples.sum() / samples.size
-            suggestion = snapOffset(average)
-            running = 2
-        }
-    }
+    // Current beat index, derived from the same clock as the tap timestamp.
+    val currentBeat = (nowNanos / CALIB_BEAT_NS).toInt()
 
     Column(
         modifier = modifier.padding(20.dp),
@@ -831,44 +837,115 @@ internal fun CalibrationPanel(
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(text = "随节拍校准", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = onSurface)
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
-            text = "以 120 BPM 播放四拍循环。听到重音（每小节第 3 拍）时点击屏幕，共采样 4 次。偏离过大的点击会被忽略。",
+            text = "跟着节拍，在黄色音符落到判定线的瞬间点击（跟着节奏预判，不要等听到声音再反应）。白线即你的点击位置，越贴判定线越准。",
             fontSize = 12.sp,
             color = secondary,
             textAlign = TextAlign.Center,
         )
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(14.dp))
 
+        // Judge-line playfield, modelled on the official calibration screen.
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(150.dp)
+                .height(210.dp)
                 .clip(RoundedCornerShape(16.dp))
-                .background(StateAccent.copy(alpha = if (running == 1) 0.32f else 0.14f))
-                .clickable(onClick = {
-                    when (running) {
-                        0 -> running = 1
-                        1 -> onTap()
-                        2 -> { //重新开始
-                            samples.clear()
-                            running = 1
+                .background(ChartBackground)
+                .pointerInput(running) {
+                    detectTapGestures { offset ->
+                        if (running != 1) {
+                            if (running == 0) running = 1
+                            return@detectTapGestures
+                        }
+                        // Tap timestamp read at the exact touch instant, on the
+                        // same nanoTime base as the beat clock.
+                        val tapNanos = System.nanoTime() - startNanos
+                        val nearestBeat = (tapNanos + CALIB_BEAT_NS / 2) / CALIB_BEAT_NS
+                        if (nearestBeat % CALIB_BEATS_PER_BAR.toLong() != 2L || nearestBeat.toInt() in tappedAccents) return@detectTapGestures
+                        tappedAccents.add(nearestBeat.toInt())
+                        val deviationMs = (tapNanos - nearestBeat * CALIB_BEAT_NS) / 1_000_000f
+                        markers.add(CalibMarker(offset.x / size.width.coerceAtLeast(1), System.nanoTime()))
+                        if (kotlin.math.abs(deviationMs) <= CALIB_TOLERANCE_MS) {
+                            samples.add(deviationMs)
+                            if (samples.size >= CALIB_SAMPLE_COUNT) {
+                                suggestion = snapOffset(samples.sum() / samples.size)
+                                running = 2
+                            }
                         }
                     }
-                }),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = when (running) {
-                    0 -> "点击开始"
-                    1 -> "听到重音时点击\n已采样 ${samples.size} / $CALIB_SAMPLE_COUNT"
-                    else -> "校准完成"
                 },
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = onSurface,
-                textAlign = TextAlign.Center,
-            )
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val lineY = size.height * 0.72f
+                val noteW = 26.dp.toPx()
+                val noteH = 18.dp.toPx()
+
+                // Falling notes: draw the ones whose approach window is on screen.
+                val approachNanos = (CALIB_APPROACH_SEC * 1_000_000_000f).toLong()
+                val firstBeat = maxOf(0, currentBeat - 1)
+                val lastBeat = currentBeat + 3
+                for (b in firstBeat..lastBeat) {
+                    val hitNanos = b * CALIB_BEAT_NS
+                    val age = nowNanos - hitNanos // >0 = already passed the line
+                    val y = lineY + age.toFloat() / approachNanos * lineY
+                    if (y < -noteH || y > size.height + noteH) continue
+                    val accent = b % CALIB_BEATS_PER_BAR == 2
+                    // Alternating x lanes, deterministic.
+                    val lane = ((b % 4) + 4) % 4
+                    val x = size.width * (0.2f + 0.2f * lane)
+                    val color = if (accent) Color(0xFFFFD54F) else Color(0xFFE6C86A)
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(x - noteW / 2f, y - noteH / 2f),
+                        size = Size(noteW, noteH),
+                    )
+                }
+
+                // Horizontal judge line (yellow, like the official screen).
+                drawLine(
+                    color = Color(0xFFFFE082),
+                    start = Offset(0f, lineY),
+                    end = Offset(size.width, lineY),
+                    strokeWidth = 3.dp.toPx(),
+                )
+
+                // White tap markers, fading out.
+                val nowNano = System.nanoTime()
+                for (m in markers) {
+                    val ageNs = nowNano - m.bornNano
+                    val alpha = (1f - ageNs.toFloat() / CALIB_MARKER_NS).coerceIn(0f, 1f)
+                    if (alpha <= 0f) continue
+                    val x = m.xRatio * size.width
+                    drawLine(
+                        color = Color.White.copy(alpha = alpha),
+                        start = Offset(x, lineY - 22.dp.toPx()),
+                        end = Offset(x, lineY + 22.dp.toPx()),
+                        strokeWidth = 2.dp.toPx(),
+                    )
+                }
+            }
+
+            if (running == 0) {
+                Text(
+                    text = "点击开始",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onSurface,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            } else if (running == 1) {
+                Text(
+                    text = "已采样 ${samples.size} / $CALIB_SAMPLE_COUNT",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = onSurface,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 8.dp),
+                )
+            }
         }
         Spacer(Modifier.height(12.dp))
         if (samples.isNotEmpty()) {
@@ -901,14 +978,14 @@ internal fun CalibrationPanel(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
-                        .clickable { samples.clear(); running = 1 }
+                        .clickable { samples.clear(); tappedAccents.clear(); markers.clear(); nowNanos = 0L; running = 1 }
                         .padding(horizontal = 22.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(text = "重来", fontSize = 13.sp, color = onSurface) }
             }
             Spacer(Modifier.height(8.dp))
         }
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
         Text(
             text = "当前偏移 ${formatOffsetMs(currentOffsetMs + chartOffsetMs)}",
             fontSize = 11.sp,

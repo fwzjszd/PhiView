@@ -489,7 +489,7 @@ fun SettingsScreen(
                 SettingRow(
                     icon = Icons.Rounded.Tune,
                     title = "谱面延迟校准",
-                    summary = "随节拍校准击打音与特效的延迟 · 正值=反馈延后",
+                    summary = "跟判定线节拍点击，校准击打音与特效的延迟",
                     valueText = formatOffsetLabel(chartOffsetMs),
                     onClick = { showCalibration = true },
                     glass = glass,
