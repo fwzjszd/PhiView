@@ -748,13 +748,20 @@ private fun OffsetSelector(
 private const val CALIB_BPM = 120f
 private const val CALIB_BEAT_NS = 60_000_000_000L / CALIB_BPM.toLong() // 500 ms
 private const val CALIB_SAMPLE_COUNT = 4
-/** Ignore taps farther than half a beat from the note (likely a miss / wrong beat). */
-private const val CALIB_TOLERANCE_MS = 250f
+/**
+ * A tap is attributed to the beat whose sound most recently played ("floor"
+ * attribution), so audio-output delay + reaction time is measured as a positive
+ * (late) deviation instead of being rounded into the next beat. If a tap lands
+ * this late (ms) inside a beat, attribute it to the NEXT beat instead — this
+ * keeps taps that anticipate the next beat from reading as a ~500 ms late tap.
+ * Must stay strictly below one beat (500 ms).
+ */
+private const val CALIB_LATE_SPLIT_MS = 350f
 /** How long a falling calibration note is visible before reaching the line. */
 private const val CALIB_APPROACH_SEC = 1.5f
 /** Beats per calibration bar (4/4). */
 private const val CALIB_BEATS_PER_BAR = 4
-/** The last beat of a bar (index 3, the 4th note) is the judging/accent beat. */
+/** The last beat of a bar (index 3, the 4th note) is the accent (reference) beat. */
 private const val CALIB_ACCENT_BEAT = 3
 /** White tap marker lifetime, in nanoseconds. */
 private const val CALIB_MARKER_NS = 600_000_000L
@@ -790,8 +797,10 @@ internal fun CalibrationPanel(
     // Live preview clock (nanoseconds) drives the falling notes; updated each frame.
     // Uses System.nanoTime() so taps and note timing share one monotonic base.
     var nowNanos by remember { mutableLongStateOf(0L) }
-    // One tap per accent beat: track which accent beats have already been used.
-    val tappedAccents = remember { mutableStateListOf<Int>() }
+    // One sample per beat: track which beats have already been sampled. Every
+    // beat is a valid sample opportunity (not just the accent), so audio delay
+    // can never leave the user with zero samples.
+    val tappedBeats = remember { mutableStateListOf<Int>() }
     // White marker lines the player's taps leave on the judge line: (xRatio, bornNano).
     val markers = remember { mutableStateListOf<CalibMarker>() }
 
@@ -803,7 +812,7 @@ internal fun CalibrationPanel(
     LaunchedEffect(running) {
         if (running != 1) return@LaunchedEffect
         samples.clear()
-        tappedAccents.clear()
+        tappedBeats.clear()
         markers.clear()
         startNanos = 0L
         var lastBeat = -1
@@ -841,7 +850,7 @@ internal fun CalibrationPanel(
         Text(text = "随节拍校准", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = onSurface)
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "跟着节拍，在黄色音符落到判定线的瞬间点击（跟着节奏预判，不要等听到声音再反应）。白线即你的点击位置，越贴判定线越准。",
+            text = "跟着节拍点击：每一拍落线时点一下，最亮的那拍是重音。系统会记录每次点击相对节拍的偏差，采满 $CALIB_SAMPLE_COUNT 次给出建议值。点得越贴判定线越准。",
             fontSize = 12.sp,
             color = secondary,
             textAlign = TextAlign.Center,
@@ -864,17 +873,28 @@ internal fun CalibrationPanel(
                         // Tap timestamp read at the exact touch instant, on the
                         // same nanoTime base as the beat clock.
                         val tapNanos = System.nanoTime() - startNanos
-                        val nearestBeat = (tapNanos + CALIB_BEAT_NS / 2) / CALIB_BEAT_NS
-                        if (nearestBeat % CALIB_BEATS_PER_BAR.toLong() != CALIB_ACCENT_BEAT.toLong() || nearestBeat.toInt() in tappedAccents) return@detectTapGestures
-                        tappedAccents.add(nearestBeat.toInt())
-                        val deviationMs = (tapNanos - nearestBeat * CALIB_BEAT_NS) / 1_000_000f
+                        // Attribute the tap to the beat whose sound most recently
+                        // played (floor), NOT the geometrically nearest beat. With
+                        // audio-output delay + reaction time a tap lands late; floor
+                        // keeps that as a positive deviation on the correct beat.
+                        // Only taps anticipating the upcoming beat (landing in the
+                        // last CALIB_LATE_SPLIT_MS of a beat) roll forward.
+                        var beat = tapNanos / CALIB_BEAT_NS
+                        var deviationMs = (tapNanos - beat * CALIB_BEAT_NS) / 1_000_000f
+                        if (deviationMs > CALIB_LATE_SPLIT_MS) {
+                            beat += 1
+                            deviationMs = (tapNanos - beat * CALIB_BEAT_NS) / 1_000_000f
+                        }
+                        val beatInt = beat.toInt()
+                        if (beatInt in tappedBeats) return@detectTapGestures
+                        tappedBeats.add(beatInt)
+                        // Any tap is now a valid sample; no ±half-beat rejection,
+                        // so even a heavily delayed device can complete sampling.
                         markers.add(CalibMarker(offset.x / size.width.coerceAtLeast(1), System.nanoTime()))
-                        if (kotlin.math.abs(deviationMs) <= CALIB_TOLERANCE_MS) {
-                            samples.add(deviationMs)
-                            if (samples.size >= CALIB_SAMPLE_COUNT) {
-                                suggestion = snapOffset(samples.sum() / samples.size)
-                                running = 2
-                            }
+                        samples.add(deviationMs)
+                        if (samples.size >= CALIB_SAMPLE_COUNT) {
+                            suggestion = snapOffset(samples.sum() / samples.size)
+                            running = 2
                         }
                     }
                 },
@@ -980,7 +1000,7 @@ internal fun CalibrationPanel(
                     modifier = Modifier
                         .clip(RoundedCornerShape(10.dp))
                         .background(MiuixTheme.colorScheme.surface.copy(alpha = 0.72f))
-                        .clickable { samples.clear(); tappedAccents.clear(); markers.clear(); nowNanos = 0L; running = 1 }
+                        .clickable { samples.clear(); tappedBeats.clear(); markers.clear(); nowNanos = 0L; running = 1 }
                         .padding(horizontal = 22.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center,
                 ) { Text(text = "重来", fontSize = 13.sp, color = onSurface) }
